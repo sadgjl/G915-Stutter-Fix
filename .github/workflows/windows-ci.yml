@@ -1,0 +1,75 @@
+name: windows-ci
+
+# Builds the Windows solution (KeyboardRepeatFilter + KeyboardHeatmap +
+# GameListUpdater, all .NET Framework 4.8) on every push to main and every
+# pull request, verifies the releases folder contains exactly the expected
+# files (see docs/SMOKE_TESTS.md), and uploads it as a build artifact.
+# There are no automated tests yet; this workflow is build-only for now and
+# gains a test step when the filter state machine gets unit tests.
+#
+# The solution mixes SDK-style projects (main app, GameListUpdater) with an
+# old-style project (KeyboardHeatmap), so it is built with the Visual Studio
+# MSBuild on the windows runner rather than `dotnet build`.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Setup NuGet
+        uses: NuGet/setup-nuget@v2
+
+      - name: Restore
+        run: nuget restore KeyboardRepeatFilter.sln
+
+      - name: Build Release
+        run: msbuild KeyboardRepeatFilter.sln /t:Build /p:Configuration=Release /p:Platform="Any CPU" /v:minimal /nologo
+
+      # The Release build refreshes releases\ itself (RefreshReleasesFolder
+      # target in KeyboardRepeatFilter.csproj). Fail loudly if anything the
+      # smoke checklist expects is missing, instead of uploading a partial
+      # artifact that looks fine.
+      - name: Verify releases folder
+        shell: pwsh
+        run: |
+          $expected = @(
+            'KeyboardRepeatFilter.exe',
+            'KeyboardHeatmap.exe',
+            'GameListUpdater.exe',
+            'Newtonsoft.Json.dll',
+            'config.json',
+            'gaming.json',
+            'WoW.json'
+          )
+          $missing = $expected | Where-Object { -not (Test-Path "releases/$_") }
+          if ($missing) {
+            Write-Error "Missing from releases/: $($missing -join ', ')"
+            Get-ChildItem releases -ErrorAction SilentlyContinue | Format-Table Name, Length
+            exit 1
+          }
+          Get-ChildItem releases | Format-Table Name, Length
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: G915-Stutter-Fix-windows
+          path: releases/
+          if-no-files-found: error
