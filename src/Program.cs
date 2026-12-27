@@ -666,11 +666,13 @@ namespace KeyboardRepeatFilter
                 return;
             }
 
-            var current = Assembly.GetExecutingAssembly().GetName().Version;
+            var assembly = Assembly.GetExecutingAssembly();
+            var current = assembly.GetName().Version;
+            UpdateChecker.TryParseVersion(DisplayVersion(assembly), out _, out int currentFork);
 
             var thread = new Thread(() =>
             {
-                var result = UpdateChecker.CheckForNewer(current);
+                var result = UpdateChecker.CheckForNewer(current, currentFork);
                 _updateResult = result;
                 _updateCheckComplete = true;
                 if (result.Status == UpdateChecker.Status.UpdateAvailable)
@@ -864,11 +866,26 @@ namespace KeyboardRepeatFilter
             }
         }
 
+        // Informational version carries the fork suffix (3.4.0-fork.1) that
+        // AssemblyVersion cannot; strip any +<commit> build metadata.
+        private static string DisplayVersion(Assembly assembly)
+        {
+            string informational = assembly
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            if (!string.IsNullOrWhiteSpace(informational))
+            {
+                int plus = informational.IndexOf('+');
+                return plus >= 0 ? informational.Substring(0, plus) : informational;
+            }
+
+            return assembly.GetName().Version?.ToString() ?? "unknown";
+        }
+
         private static void OnAbout(object sender, EventArgs e)
         {
             var assembly = Assembly.GetExecutingAssembly();
-            var version = assembly.GetName().Version?.ToString() ?? "unknown";
-            var repoUrl = "https://github.com/lucduguaysita/G915-Stutter-Fix";
+            var version = DisplayVersion(assembly);
+            var repoUrl = "https://github.com/sadgjl/G915-Stutter-Fix";
 
             // Reflect the startup update check here for everyone, including users who
             // disabled the toast. This only reads the cached result, so it never waits

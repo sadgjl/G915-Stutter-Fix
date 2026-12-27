@@ -14,9 +14,29 @@ is an optional version check at startup, which you can disable to keep it fully 
 app and your system is exactly as it was. User reports confirm it eliminates the stutter/double-keypress
 problem on affected G915/G915X units, and it's small enough to read end-to-end in a coffee break.
 
-> **Version 3.4.0**, Windows 10/11 x64 · .NET Framework 4.8 · MIT licensed · offline (optional startup version check, can be disabled)
+> **Version 3.4.0-fork.1**, Windows 10/11 x64 · .NET Framework 4.8 · MIT licensed · offline (optional startup version check, can be disabled)
 >
 > **macOS:** see [`macos/README.md`](macos/README.md) — native menu-bar filter (same debounce algorithm via `CGEventTap`).
+
+---
+
+## About this fork
+
+This is a fork of [lucduguaysita/G915-Stutter-Fix](https://github.com/lucduguaysita/G915-Stutter-Fix)
+(upstream 3.4.0), maintained at
+[sadgjl/G915-Stutter-Fix](https://github.com/sadgjl/G915-Stutter-Fix). Fork versions look like
+`3.4.0-fork.1`: the upstream base version plus a fork number. The filtering algorithm is upstream's;
+the fork adds reliability and safety work around it, each change as a small commit suitable for
+offering upstream:
+
+- Deferred key-ups are flushed on stop, so BlockRelease can never leave a key logically pressed.
+- Hook watchdog with an honest tray status: a silently removed hook is reinstalled, and a dead
+  filter is never shown as active.
+- Atomic, validated config loading: a broken config is preserved and reported, never silently
+  reset to defaults.
+- Private log defaults (`Info`, per-user path, rotation) and heatmap statistics collected as
+  aggregate per-key-per-day counts, so the heatmap needs no Trace logging.
+- The debounce state machines are unit-tested (xUnit) and built/tested by Windows CI on every push.
 
 ---
 

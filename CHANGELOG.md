@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [3.4.0-fork.1] - 2026-12-27
 
 ### Fixed
 - **Deferred key-ups are flushed on stop.** In `BlockRelease` mode, exiting the app or switching

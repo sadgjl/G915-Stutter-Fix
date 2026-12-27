@@ -8,11 +8,13 @@
     <Company>Luc Duguay</Company>
     <Description>G915-Stutter-Fix</Description>
     <Copyright>MIT License</Copyright>
-    <RepositoryUrl>https://github.com/lucduguaysita/G915-Stutter-Fix</RepositoryUrl>
+    <RepositoryUrl>https://github.com/sadgjl/G915-Stutter-Fix</RepositoryUrl>
     <!-- Single source of truth for the version: AssemblyVersion, FileVersion, and
          InformationalVersion are generated from this by the SDK (GenerateAssemblyInfo,
-         default on), so bumping it here flows to the built exe automatically. -->
-    <Version>3.4.0</Version>
+         default on), so bumping it here flows to the built exe automatically.
+         Fork scheme: <upstream base>-fork.<n>, e.g. 3.4.0-fork.1 is the first
+         fork release on upstream 3.4.0. -->
+    <Version>3.4.0-fork.1</Version>
     <Title>G915-Stutter-Fix</Title>
     <AssemblyTitle>G915-Stutter-Fix</AssemblyTitle>
     <ApplicationIcon>app.ico</ApplicationIcon>

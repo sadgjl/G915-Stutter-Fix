@@ -13,6 +13,7 @@
     <Compile Include="..\src\DebounceEngine.cs" Link="DebounceEngine.cs" />
     <Compile Include="..\src\FilterConfig.cs" Link="FilterConfig.cs" />
     <Compile Include="..\src\FilterStats.cs" Link="FilterStats.cs" />
+    <Compile Include="..\src\UpdateChecker.cs" Link="UpdateChecker.cs" />
     <Compile Include="..\src\KeyTokenResolver.cs" Link="KeyTokenResolver.cs" />
     <Compile Include="..\src\VirtualKeys.Designer.cs" Link="VirtualKeys.Designer.cs" />
     <EmbeddedResource Include="..\src\VirtualKeys.resx" Link="VirtualKeys.resx">

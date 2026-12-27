@@ -4,7 +4,10 @@ This project uses GitHub releases and git tags for versioned distribution.
 
 ## 1) Update version and changelog
 
-- Update `<Version>x.y.z</Version>` in `KeyboardRepeatFilter.csproj`. That is the single source of
+- Update `<Version>` in `KeyboardRepeatFilter.csproj`. Fork scheme:
+  `<upstream base>-fork.<n>` (e.g. `3.4.0-fork.1`); bump the fork number for fork releases, the
+  base when syncing a new upstream release. Tags match the version with a `v` prefix
+  (`v3.4.0-fork.1`), and the update checker compares base first, then fork number. That is the single source of
   truth: the SDK generates `AssemblyVersion`, `AssemblyFileVersion`, and
   `AssemblyInformationalVersion` from it, and the **About** box and the `Startup` log line both
   report it. The main app has no hand-written `Properties/AssemblyInfo.cs`.
