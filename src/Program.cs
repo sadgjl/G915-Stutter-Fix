@@ -479,6 +479,7 @@ namespace KeyboardRepeatFilter
             _notifyIcon.Visible = false;
             _filter.Stop();
             StopMouseFilter();
+            FilterStats.Flush();
             LogShutdown("UserExit");
             _warningIcon?.Dispose();
             _normalIcon?.Dispose();
@@ -816,18 +817,25 @@ namespace KeyboardRepeatFilter
                 return;
             }
 
-            // The heatmap is built from the filter log. If it does not exist yet,
-            // KeyboardHeatmap would fail silently, so guide the user instead.
+            // The heatmap is built from the aggregate stats (stats.json next
+            // to the log), with older Trace-log history merged in. Flush the
+            // counts first so the report includes the latest events; if
+            // neither file exists yet, guide the user instead of failing.
+            FilterStats.Flush();
             var logPath = FilterLog.ExpandPath(_config?.LogFilePath);
-            if (string.IsNullOrWhiteSpace(logPath) || !File.Exists(logPath))
+            string statsPath = string.IsNullOrWhiteSpace(logPath)
+                ? null
+                : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(logPath)), "stats.json");
+            if ((string.IsNullOrWhiteSpace(logPath) || !File.Exists(logPath)) &&
+                (statsPath == null || !File.Exists(statsPath)))
             {
                 MessageBox.Show(
-                    "The filter log was not found:\r\n" +
-                    (string.IsNullOrWhiteSpace(logPath) ? "(no LogFilePath configured)" : logPath) + "\r\n\r\n" +
-                    "The heatmap is generated from this log. To produce one:\r\n\r\n" +
-                    "  1. Set \"LogLevel\": \"Trace\" in config.json so filtered keys are recorded.\r\n" +
-                    "  2. Check that \"LogFilePath\" in config.json points to a valid, writable path.\r\n" +
-                    "  3. Restart the app, type for a while so events are logged, then try again.",
+                    "No filter statistics found yet.\r\n\r\n" +
+                    "Statistics are collected automatically into stats.json next to the log file " +
+                    "(config \"CollectStats\", on by default) - no Trace logging needed.\r\n\r\n" +
+                    "  1. Check that \"CollectStats\" is not set to false in config.json.\r\n" +
+                    "  2. Check that \"LogFilePath\" points to a valid, writable path.\r\n" +
+                    "  3. Type for a while so the filter catches some chatter, then try again.",
                     "Heatmap",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
@@ -964,6 +972,16 @@ namespace KeyboardRepeatFilter
             bool disabled = _config != null &&
                 string.Equals(_config.LogLevel, "None", StringComparison.OrdinalIgnoreCase);
             FilterLog.Configure(disabled ? null : _config?.LogFilePath);
+
+            // Aggregate heatmap stats live next to the log file. Configure
+            // flushes the previous location first, so profile switches and
+            // log-path changes never lose counts.
+            string logDir = _config == null
+                ? null
+                : Path.GetDirectoryName(Path.GetFullPath(FilterLog.ExpandPath(_config.LogFilePath)));
+            FilterStats.Configure(
+                logDir == null ? null : Path.Combine(logDir, "stats.json"),
+                _config?.CollectStats ?? true);
         }
 
         private static void LogLifecycle(string phase, string details)

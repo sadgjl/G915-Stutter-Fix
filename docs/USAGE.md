@@ -34,7 +34,8 @@ Your `releases` folder should contain:
 
 | Field | Default | Description |
 |---|---|---|
-| `LogLevel` | `Info` | Set to `Trace` to log the name and timestamp of every filtered event to `LogFilePath` (needed for the heatmap); `None` disables the log file. The log is local-only, never sent anywhere. |
+| `LogLevel` | `Info` | Set to `Trace` to log the name and timestamp of every filtered event to `LogFilePath`; the heatmap does not need it (see `CollectStats`). `None` disables the log file. The log is local-only, never sent anywhere. |
+| `CollectStats` | `true` | Aggregate filtered-event counts per key per day in `stats.json` next to the log file, feeding the heatmap at any log level. Counts only - no timestamps or input sequence. |
 | `LogFilePath` | `%LocalAppData%\KeyboardRepeatFilter\KeyboardRepeatFilter.log` | Where the filter/lifecycle log is written. Environment variables are expanded; rotates at 5 MB with one `.1` archive. |
 | `DefaultProfile` | _(none)_ | Profile file name loaded automatically at startup (with or without `.json`). Normally set for you by selecting a profile in the tray **Profile** menu; empty starts on `config.json`. |
 | `HeatmapDays` | `all` | Heatmap time window: `all` charts the whole log; a positive number charts only entries from that many days back from when the heatmap is run. |
@@ -281,8 +282,9 @@ KeyboardHeatmap.exe -v
 ```
 
 The report is a single self-contained `.html` file (no external dependencies). On success it opens
-in your default browser automatically. Logging must be enabled (`"LogLevel": "Trace"`) for there to
-be anything to chart.
+in your default browser automatically. Statistics come from `stats.json` next to the log file
+(aggregate per-key-per-day counts, collected when `CollectStats` is on, the default); older
+Trace-log history is merged in without double-counting.
 
 ### Reading the report
 

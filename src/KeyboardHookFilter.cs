@@ -362,13 +362,14 @@ namespace KeyboardRepeatFilter
         // the header of FilterLog for why that matters beyond this app.
         private void LogFiltered(int vk, string action)
         {
-            if (_config.LogLevel != "Trace")
-            {
-                return;
-            }
-
             string keyName = VirtualKeys.ResourceManager.GetString(vk.ToString("X2"));
-            FilterLog.Write($"{keyName}={vk} {action}");
+            // Aggregate stats always (heatmap without Trace); the per-event
+            // log line only at Trace.
+            FilterStats.Record($"{keyName}={vk}");
+            if (_config.LogLevel == "Trace")
+            {
+                FilterLog.Write($"{keyName}={vk} {action}");
+            }
         }
 
         [StructLayout(LayoutKind.Sequential)]

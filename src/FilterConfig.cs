@@ -6,9 +6,10 @@ namespace KeyboardRepeatFilter
     public sealed class FilterConfig
     {
         // "Info" logs lifecycle events only. "Trace" additionally logs the
-        // name and timestamp of every filtered key/click, which the heatmap
-        // is built from; it is an explicit opt-in, not the shipped default,
-        // because a Trace log shows which keys chatter and when. "None"
+        // name and timestamp of every filtered key/click; it is an explicit
+        // opt-in, not the shipped default, because a Trace log shows which
+        // keys chatter and when. The heatmap does not need Trace: it is fed
+        // by the aggregate counts below. "None"
         // disables the log file entirely. The log is only ever written to
         // LogFilePath on this machine; nothing is sent anywhere.
         public string LogLevel { get; set; } = "Info";
@@ -35,6 +36,12 @@ namespace KeyboardRepeatFilter
         // so older log entries are skipped. Read by KeyboardHeatmap; the main app
         // only needs to round-trip it so the value survives config saves.
         public string HeatmapDays { get; set; } = "all";
+
+        // Aggregate filtered-event counts per key per day, written to
+        // stats.json next to the log file and read by the heatmap. Counts
+        // only - no timestamps or input sequence - so the heatmap works at
+        // the private Info log level. Set false to collect nothing.
+        public bool CollectStats { get; set; } = true;
 
         // Master switch for how a stutter is filtered:
         //   "BlockRepress" (default) - the original behaviour. Let the spurious

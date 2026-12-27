@@ -16,9 +16,19 @@ All notable changes to this project are documented in this file.
   as a `.broken-<timestamp>.bak` copy and reported instead of silently resetting to defaults,
   thresholds are validated/clamped on load, and profile names can no longer escape the app folder.
 
+### Added
+- **Heatmap statistics without Trace logging.** Filtered events are counted per key per day into
+  `stats.json` next to the log file (config `CollectStats`, on by default; counts only, no
+  timestamps or input sequence), and the heatmap is built from those aggregates, merging older
+  Trace-log history without double-counting. An empty report now explains itself instead of
+  silently showing zeros.
+- **Unit tests.** The debounce state machines were extracted into a pure `DebounceEngine`
+  (hook classes are thin wrappers now) with 47 xUnit cases characterizing both filter modes,
+  exclusions, per-key thresholds, synthetic input, burst bypass, mouse buttons, and stats.
+
 ### Changed
 - **Private log defaults.** Shipped configs now use `"LogLevel": "Info"` (Trace, which records the
-  name and timestamp of every filtered key, is an explicit opt-in for the heatmap) and write to
+  name and timestamp of every filtered key, is an explicit opt-in) and write to
   `%LocalAppData%\KeyboardRepeatFilter\KeyboardRepeatFilter.log` instead of `C:\Temp`. The log
   rotates at 5 MB with one archive kept. Existing configs keep their current settings.
 

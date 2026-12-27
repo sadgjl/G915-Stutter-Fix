@@ -75,10 +75,18 @@ namespace KeyboardHeatmap
             if (logPath == null)    logPath    = "KeyboardRepeatFilter.log";
             if (outputPath == null) outputPath = "KeyboardHeatmap.html";
 
+            // Aggregate stats (stats.json next to the log) are the primary
+            // source: the filter collects them at any log level. The Trace
+            // log only contributes history from before collection started.
+            string statsPath = Path.Combine(
+                Path.GetDirectoryName(Path.GetFullPath(logPath)), "stats.json");
+            var statsEntries = StatsParser.ParseFile(statsPath, out DateTime? statsSince);
+
             // ── Validate input ─────────────────────────────────────────────────────
-            if (!File.Exists(logPath))
+            if (!File.Exists(logPath) && statsEntries == null)
             {
                 Console.Error.WriteLine($"Error: log file not found: {Path.GetFullPath(logPath)}");
+                Console.Error.WriteLine($"       and no stats file at: {statsPath}");
                 Console.Error.WriteLine();
                 Console.Error.WriteLine("Usage: KeyboardHeatmap.exe [logFile] [outputFile]");
                 return 1;
@@ -90,12 +98,29 @@ namespace KeyboardHeatmap
             List<LogEntry> entries;
             try
             {
-                entries = LogParser.ParseFile(logPath);
+                entries = File.Exists(logPath)
+                    ? LogParser.ParseFile(logPath)
+                    : new List<LogEntry>();
             }
             catch (Exception ex)
             {
                 Console.Error.WriteLine($"Error parsing log file: {ex.Message}");
                 return 2;
+            }
+
+            if (statsEntries != null)
+            {
+                // Log lines at/after collection start duplicate the aggregate
+                // counts (they exist only when Trace was on); keep only the
+                // older log history plus the aggregates.
+                if (statsSince.HasValue)
+                {
+                    entries = entries
+                        .Where(e => e.Kind != LogEntryKind.Filtered || e.Timestamp < statsSince.Value)
+                        .ToList();
+                }
+                entries.AddRange(statsEntries);
+                Console.WriteLine($"Stats:    {statsEntries.Count} filtered events from {statsPath}");
             }
 
             // ── Optional day window (config: HeatmapDays) ──────────────────────────

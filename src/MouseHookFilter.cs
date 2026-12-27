@@ -259,12 +259,11 @@ namespace KeyboardRepeatFilter
         // header of FilterLog for why a synchronous write here was a problem.
         private void LogFiltered(int button, string action)
         {
-            if (_config.LogLevel != "Trace")
+            FilterStats.Record($"Mouse_{MouseDebounceEngine.ButtonNames[button]}");
+            if (_config.LogLevel == "Trace")
             {
-                return;
+                FilterLog.Write($"Mouse_{MouseDebounceEngine.ButtonNames[button]} {action}");
             }
-
-            FilterLog.Write($"Mouse_{MouseDebounceEngine.ButtonNames[button]} {action}");
         }
 
         [StructLayout(LayoutKind.Sequential)]

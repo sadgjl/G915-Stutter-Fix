@@ -191,6 +191,17 @@ namespace KeyboardHeatmap
                 sb.AppendLine("</div>");
             }
 
+            if (totalFiltered == 0)
+            {
+                sb.AppendLine("<div class=\"config-warn\">");
+                sb.AppendLine("  <strong>No filtered events recorded yet</strong>");
+                sb.AppendLine("  <p>Statistics are collected automatically into <code>stats.json</code> next to the log file " +
+                    "(config <code>CollectStats</code>, on by default) - no Trace logging needed. " +
+                    "If the filter has been running and catching chatter, check that it is the current version " +
+                    "and that <code>CollectStats</code> is not set to false.</p>");
+                sb.AppendLine("</div>");
+            }
+
             // Stat cards
             sb.AppendLine("<div class=\"stats\">");
             AppendStat(sb, totalFiltered.ToString(), "Total filtered events");

@@ -12,6 +12,7 @@
   <ItemGroup>
     <Compile Include="..\src\DebounceEngine.cs" Link="DebounceEngine.cs" />
     <Compile Include="..\src\FilterConfig.cs" Link="FilterConfig.cs" />
+    <Compile Include="..\src\FilterStats.cs" Link="FilterStats.cs" />
     <Compile Include="..\src\KeyTokenResolver.cs" Link="KeyTokenResolver.cs" />
     <Compile Include="..\src\VirtualKeys.Designer.cs" Link="VirtualKeys.Designer.cs" />
     <EmbeddedResource Include="..\src\VirtualKeys.resx" Link="VirtualKeys.resx">
@@ -20,6 +21,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />

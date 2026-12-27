@@ -236,7 +236,7 @@ The project is released under the MIT License, which allows full reuse, modifica
 
 ## Minor inconvenience?
 
-A log file is written to `%LocalAppData%\KeyboardRepeatFilter\KeyboardRepeatFilter.log`. At the default `"LogLevel": "Info"` it records lifecycle events only; `"LogLevel": "Trace"` additionally records the name and timestamp of every filtered key (that is what the heatmap is built from). The log stays on this machine and rotates at 5 MB.
+A log file is written to `%LocalAppData%\KeyboardRepeatFilter\KeyboardRepeatFilter.log`. At the default `"LogLevel": "Info"` it records lifecycle events only; `"LogLevel": "Trace"` additionally records the name and timestamp of every filtered key. The heatmap needs neither: it is built from aggregate per-key-per-day counts in `stats.json` next to the log (`CollectStats`, on by default). The log stays on this machine and rotates at 5 MB.
 
 It can be safely deleted, and `"LogLevel": "None"` in config.json disables it entirely.
 
@@ -256,8 +256,9 @@ Anything below about 30 ms is not humanly possible and is therefore safe to disc
 
 ## Why I do not see the keyboard heatmap when invoking `KeyboardHeatmap.exe`?
 `KeyboardHeatmap.exe` is a CLI tool that reads the filter log and generates a self-contained HTML heatmap of filtered key counts.
-The heatmap reads the log at `LogFilePath` from `config.json` (default
-`%LocalAppData%\KeyboardRepeatFilter\KeyboardRepeatFilter.log`), and it needs
-`"LogLevel": "Trace"` so filtered keys are recorded. If the log file is not
-found, check that `LogFilePath` points at the file the app is actually
-writing; `KeyboardHeatmap.exe` resolves it from the same `config.json`.
+The heatmap reads aggregate counts from `stats.json` next to the log at
+`LogFilePath` from `config.json` (default
+`%LocalAppData%\KeyboardRepeatFilter\`), collected automatically when
+`CollectStats` is on (the default) - no Trace logging needed. If the report
+is empty, check that `CollectStats` is not false and that the running filter
+is a current version; older Trace-log history is merged in automatically.

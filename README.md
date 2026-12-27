@@ -443,13 +443,13 @@ If your antivirus quarantines it, you can:
 
 ### KeyboardHeatmap
 
-`KeyboardHeatmap.exe` parses `KeyboardRepeatFilter.log` and produces a single self-contained `.html`
-heatmap, no dependencies required. You can run it directly, or launch it from
-**Tray → Heatmap → Generate report**. (Logging must be enabled, see below.)
+`KeyboardHeatmap.exe` produces a single self-contained `.html` heatmap, no dependencies required.
+You can run it directly, or launch it from **Tray → Heatmap → Generate report**.
 
-> **Tip:** the heatmap is built from the log, so set `"LogLevel": "Trace"` in `config.json` and make
-> sure `LogFilePath` points somewhere writable. If no log exists yet, the tray launcher explains
-> exactly what to do instead of failing silently.
+> **Tip:** statistics are collected automatically as aggregate per-key-per-day counts in `stats.json`
+> next to the log file (config `CollectStats`, on by default) — no Trace logging needed, and no
+> timestamps or input sequence are stored. Older Trace-log history is merged in without
+> double-counting.
 
 ## Configuration at a glance
 
@@ -458,7 +458,8 @@ Everything is controlled by `config.json` next to the executable. Full reference
 
 | Setting | Default | Purpose |
 |---|---|---|
-| `LogLevel` | `Info` | `Trace` logs the name and timestamp of every filtered key/click (needed for the heatmap) — opt in deliberately; `None` disables the log file. The log never leaves this machine. |
+| `LogLevel` | `Info` | `Trace` logs the name and timestamp of every filtered key/click — opt in deliberately; the heatmap does not need it. `None` disables the log file. The log never leaves this machine. |
+| `CollectStats` | `true` | Aggregate filtered-event counts per key per day in `stats.json` next to the log, feeding the heatmap. Counts only, no timestamps. |
 | `LogFilePath` | `%LocalAppData%\KeyboardRepeatFilter\KeyboardRepeatFilter.log` | Where the log is written. Environment variables are expanded; the log rotates at 5 MB (one `.1` archive kept). |
 | `DefaultProfile` | _(none)_ | Profile to load automatically at startup; normally set for you by selecting one in **Tray → Profile**. |
 | `HeatmapDays` | `all` | Heatmap window: `all`, or a number of days back from now to chart (older entries skipped). |
