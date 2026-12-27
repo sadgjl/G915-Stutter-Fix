@@ -25,20 +25,25 @@ namespace KeyboardRepeatFilter
         // at Trace level ("filtered" in BlockRepress, "release-held" in
         // BlockRelease).
         public bool LogFiltered;
+        // For a key-down that followed this key's key-up within 200 ms: the
+        // up->down gap in milliseconds, else -1. Diagnostics only (threshold
+        // calibration); it never influences the decision.
+        public double GapMs;
 
-        public static DebounceResult Pass(bool cancelTimer = false) =>
-            new DebounceResult { Decision = DebounceDecision.Pass, CancelReleaseTimer = cancelTimer };
+        public static DebounceResult Pass(bool cancelTimer = false, double gapMs = -1) =>
+            new DebounceResult { Decision = DebounceDecision.Pass, CancelReleaseTimer = cancelTimer, GapMs = gapMs };
 
-        public static DebounceResult Swallow(bool logFiltered = false, bool cancelTimer = false) =>
+        public static DebounceResult Swallow(bool logFiltered = false, bool cancelTimer = false, double gapMs = -1) =>
             new DebounceResult
             {
                 Decision = DebounceDecision.Swallow,
                 LogFiltered = logFiltered,
                 CancelReleaseTimer = cancelTimer,
+                GapMs = gapMs,
             };
 
         public static DebounceResult DeferUp() =>
-            new DebounceResult { Decision = DebounceDecision.DeferUp };
+            new DebounceResult { Decision = DebounceDecision.DeferUp, GapMs = -1 };
     }
 
     // The pure keyboard debounce state machine, extracted from
@@ -72,6 +77,7 @@ namespace KeyboardRepeatFilter
         private const double BurstGapMs = 25.0;
         private const int BurstMinStreak = 2;
 
+        private readonly long _ticksPerSecond;
         private readonly bool _blockRelease;
         private readonly bool _filterSynthetic;
         private readonly long[] _lastUpTicks = new long[256];
@@ -92,6 +98,7 @@ namespace KeyboardRepeatFilter
         private readonly bool[] _pendingUp = new bool[256];
         private readonly bool[] _pendingExtended = new bool[256];
         private readonly uint[] _pendingScan = new uint[256];
+        private readonly long[] _pendingUpTicks = new long[256];
 
         // Burst-bypass state (opt-in). While a machine-speed stream of
         // key-downs is in progress, filtering is suspended so a hardware
@@ -108,6 +115,7 @@ namespace KeyboardRepeatFilter
         // ignored, as before.
         public KeyboardDebounceEngine(FilterConfig config, long ticksPerSecond, out List<string> unresolved)
         {
+            _ticksPerSecond = ticksPerSecond;
             _blockRelease = string.Equals(config.FilterMode, "BlockRelease", StringComparison.OrdinalIgnoreCase);
             _filterSynthetic = config.FilterSyntheticKeys;
 
@@ -237,7 +245,7 @@ namespace KeyboardRepeatFilter
             }
 
             return _blockRelease
-                ? HandleBlockRelease(vk, isDown, extended, scanCode)
+                ? HandleBlockRelease(vk, isDown, nowTicks, extended, scanCode)
                 : HandleBlockRepress(vk, isDown, nowTicks);
         }
 
@@ -314,6 +322,19 @@ namespace KeyboardRepeatFilter
         // so a hardware token's repeated characters are not dropped.
         private bool BurstActive() => _burstBypass && _inBurst;
 
+        // Up->down gap in ms when it is calibration-relevant (0..200 ms),
+        // else -1. A zero fromTicks means no up was ever observed.
+        private double GapMs(long fromTicks, long nowTicks)
+        {
+            if (fromTicks == 0 || nowTicks <= fromTicks)
+            {
+                return -1;
+            }
+
+            double ms = (nowTicks - fromTicks) * 1000.0 / _ticksPerSecond;
+            return ms <= 200.0 ? ms : -1;
+        }
+
         // Original behaviour: let the spurious key-up through and block the
         // duplicate key-down that follows it within the threshold.
         private DebounceResult HandleBlockRepress(int vk, bool isDown, long nowTicks)
@@ -327,7 +348,8 @@ namespace KeyboardRepeatFilter
                     // unbalanced (down, up, up) stream that can arm Sticky Keys
                     // for modifiers.
                     _swallowNextUp[vk] = true;
-                    return DebounceResult.Swallow(logFiltered: true);
+                    return DebounceResult.Swallow(logFiltered: true,
+                        gapMs: GapMs(_lastUpTicks[vk], nowTicks));
                 }
 
                 // Either a genuine press, or a fast repeat during a
@@ -335,8 +357,13 @@ namespace KeyboardRepeatFilter
                 // it as pressed. A genuine press also cancels any pending
                 // up-swallow so its own release is never mistaken for a bounce
                 // key-up.
+                bool repeat = !_isPressed[vk];
                 _isPressed[vk] = true;
                 _swallowNextUp[vk] = false;
+                if (repeat)
+                {
+                    return DebounceResult.Pass(gapMs: GapMs(_lastUpTicks[vk], nowTicks));
+                }
             }
             else
             {
@@ -363,7 +390,7 @@ namespace KeyboardRepeatFilter
         // key-down follows within the threshold, drop both so the key stays
         // logically held; otherwise the wrapper's timer re-emits the genuine
         // key-up.
-        private DebounceResult HandleBlockRelease(int vk, bool isDown, bool extended, uint scanCode)
+        private DebounceResult HandleBlockRelease(int vk, bool isDown, long nowTicks, bool extended, uint scanCode)
         {
             lock (_sync)
             {
@@ -390,7 +417,8 @@ namespace KeyboardRepeatFilter
                         // release and swallow this duplicate down so the key
                         // stays held.
                         _pendingUp[vk] = false;
-                        return DebounceResult.Swallow(logFiltered: true, cancelTimer: true);
+                        return DebounceResult.Swallow(logFiltered: true, cancelTimer: true,
+                            gapMs: GapMs(_pendingUpTicks[vk], nowTicks));
                     }
 
                     _isPressed[vk] = true;
@@ -416,6 +444,7 @@ namespace KeyboardRepeatFilter
                 // Defer the key-up and wait to see whether a bounce down
                 // follows within the threshold.
                 _pendingUp[vk] = true;
+                _pendingUpTicks[vk] = nowTicks;
                 _pendingExtended[vk] = extended;
                 _pendingScan[vk] = scanCode;
                 return DebounceResult.DeferUp();

@@ -47,6 +47,34 @@ namespace KeyboardRepeatFilter.Tests
         }
 
         [Fact]
+        public void TimingDiagnosticsPersistAndReload()
+        {
+            FilterStats.Configure(_path, enabled: true);
+            FilterStats.RecordCallback("BlockRepress", 30);   // <=50us bucket
+            FilterStats.RecordCallback("BlockRepress", 5000); // above bucket
+            FilterStats.RecordReleaseOvershoot(28, 7);        // <=10ms bucket
+            FilterStats.RecordGap("T=84", 20, filtered: true);
+            FilterStats.RecordGap("T=84", 35, filtered: false);
+            FilterStats.Flush();
+
+            var root = JObject.Parse(File.ReadAllText(_path));
+            Assert.Equal(2, (int)root["version"]);
+            Assert.Equal(1, (long)root["timing"]["callbackUs"]["BlockRepress"][2]);
+            Assert.Equal(1, (long)root["timing"]["callbackUs"]["BlockRepress"][7]);
+            Assert.Equal(1, (long)root["timing"]["releaseOvershootMs"]["28"][3]);
+            Assert.Equal(1, (long)root["gaps"]["T=84"]["buckets"][1]); // <=20ms
+            Assert.Equal(1, (long)root["gaps"]["T=84"]["buckets"][3]); // <=40ms
+            Assert.Equal(20.0, (double)root["gaps"]["T=84"]["maxFilteredMs"]);
+
+            // Reloading keeps the histograms, not just the day counts.
+            FilterStats.Configure(_path, enabled: true);
+            FilterStats.RecordCallback("BlockRepress", 30);
+            FilterStats.Flush();
+            root = JObject.Parse(File.ReadAllText(_path));
+            Assert.Equal(2, (long)root["timing"]["callbackUs"]["BlockRepress"][2]);
+        }
+
+        [Fact]
         public void DisabledCollectsNothing()
         {
             FilterStats.Configure(_path, enabled: false);

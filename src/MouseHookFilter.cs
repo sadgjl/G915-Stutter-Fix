@@ -210,11 +210,17 @@ namespace KeyboardRepeatFilter
             if (nCode == HcAction)
             {
                 var message = unchecked((int)wParam.ToInt64());
-                if (TryClassify(message, lParam, out int button, out bool isDown)
-                    && _engine.Process(button, isDown, Stopwatch.GetTimestamp()))
+                if (TryClassify(message, lParam, out int button, out bool isDown))
                 {
-                    LogFiltered(button, "filtered");
-                    return new IntPtr(1);
+                    long startedTicks = Stopwatch.GetTimestamp();
+                    bool swallow = _engine.Process(button, isDown, startedTicks);
+                    FilterStats.RecordCallback("Mouse",
+                        (Stopwatch.GetTimestamp() - startedTicks) * 1000000.0 / Stopwatch.Frequency);
+                    if (swallow)
+                    {
+                        LogFiltered(button, "filtered");
+                        return new IntPtr(1);
+                    }
                 }
             }
 

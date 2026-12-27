@@ -48,6 +48,7 @@ namespace KeyboardHeatmap
 
             // ── Read config.json for defaults ──────────────────────────────────────
             string heatmapDaysRaw = null;
+            double thresholdMs = 28;
             string configPath = Path.Combine(Directory.GetCurrentDirectory(), "config.json");
             if (File.Exists(configPath))
             {
@@ -70,6 +71,15 @@ namespace KeyboardHeatmap
                 var daysMatch = Regex.Match(configText, @"""HeatmapDays""\s*:\s*""?(?<v>[^"",}\s]+)""?");
                 if (daysMatch.Success)
                     heatmapDaysRaw = daysMatch.Groups["v"].Value;
+
+                var thresholdMatch = Regex.Match(configText,
+                    @"""MinRepeatIntervalMs""\s*:\s*(?<v>[0-9.]+)");
+                if (thresholdMatch.Success &&
+                    double.TryParse(thresholdMatch.Groups["v"].Value,
+                        System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out double parsedThreshold))
+                    thresholdMs = parsedThreshold;
             }
 
             if (logPath == null)    logPath    = "KeyboardRepeatFilter.log";
@@ -81,6 +91,7 @@ namespace KeyboardHeatmap
             string statsPath = Path.Combine(
                 Path.GetDirectoryName(Path.GetFullPath(logPath)), "stats.json");
             var statsEntries = StatsParser.ParseFile(statsPath, out DateTime? statsSince);
+            var diagnostics = TimingDiagnostics.Parse(statsPath);
 
             // ── Validate input ─────────────────────────────────────────────────────
             if (!File.Exists(logPath) && statsEntries == null)
@@ -206,7 +217,7 @@ namespace KeyboardHeatmap
             string html;
             try
             {
-                html = HeatmapGenerator.Generate(entries, showDaily, keyMap, photoPng, mouseMap, mouseTopPng, mouseSidePng);
+                html = HeatmapGenerator.Generate(entries, showDaily, keyMap, photoPng, mouseMap, mouseTopPng, mouseSidePng, diagnostics, thresholdMs);
             }
             catch (Exception ex)
             {

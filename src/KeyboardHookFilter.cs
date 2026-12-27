@@ -55,6 +55,9 @@ namespace KeyboardRepeatFilter
         private readonly FilterConfig _config;
         private readonly ManualResetEventSlim _startedSignal = new ManualResetEventSlim(false);
         private readonly Timer[] _releaseTimers = new Timer[256];
+        // When each deferred key-up is due (Stopwatch ticks), for measuring
+        // how late the release timer actually re-emits it.
+        private readonly long[] _releaseDueTicks = new long[256];
         private KeyboardDebounceEngine _engine;
 
         private Thread _messageThread;
@@ -255,8 +258,9 @@ namespace KeyboardRepeatFilter
 
                 if (isDown || isUp)
                 {
+                    long startedTicks = Stopwatch.GetTimestamp();
                     var result = _engine.Process(
-                        vk, isDown, Stopwatch.GetTimestamp(),
+                        vk, isDown, startedTicks,
                         isSynthetic: (kb.flags & LlkhfInjected) != 0,
                         isOwnInjection: kb.dwExtraInfo == InjectedMarker,
                         extended: (kb.flags & LlkhfExtended) != 0,
@@ -269,8 +273,21 @@ namespace KeyboardRepeatFilter
 
                     if (result.Decision == DebounceDecision.DeferUp)
                     {
-                        EnsureTimer(vk).Change(_engine.ThresholdMs(vk), Timeout.Infinite);
+                        int thresholdMs = _engine.ThresholdMs(vk);
+                        _releaseDueTicks[vk] = startedTicks +
+                            (long)(Stopwatch.Frequency * thresholdMs / 1000.0);
+                        EnsureTimer(vk).Change(thresholdMs, Timeout.Infinite);
                     }
+
+                    if (result.GapMs >= 0)
+                    {
+                        string keyName = VirtualKeys.ResourceManager.GetString(vk.ToString("X2"));
+                        FilterStats.RecordGap($"{keyName}={vk}", result.GapMs, result.LogFiltered);
+                    }
+
+                    FilterStats.RecordCallback(
+                        _engine.BlockRelease ? "BlockRelease" : "BlockRepress",
+                        (Stopwatch.GetTimestamp() - startedTicks) * 1000000.0 / Stopwatch.Frequency);
 
                     if (result.LogFiltered)
                     {
@@ -306,6 +323,9 @@ namespace KeyboardRepeatFilter
             // cancelled this release.
             if (_engine.TryClaimPendingUp(vk, out bool extended, out uint scanCode))
             {
+                double overshootMs = (Stopwatch.GetTimestamp() - _releaseDueTicks[vk])
+                    * 1000.0 / Stopwatch.Frequency;
+                FilterStats.RecordReleaseOvershoot(_engine.ThresholdMs(vk), overshootMs);
                 InjectKeyUp(vk, extended, scanCode);
             }
         }

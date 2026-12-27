@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## [3.4.0-fork.2] - 2026-12-27
+
+### Added
+- **Timing diagnostics (phase 3).** `stats.json` (now version 2) also carries aggregate
+  histograms - hook-callback duration per mode, BlockRelease key-up re-emission overshoot per
+  threshold, and per-key up->down repeat gaps with the largest filtered gap - still no timestamps
+  or input sequence. The heatmap shows them in a "Timing diagnostics" section with p50/p99 and
+  per-key threshold calibration suggestions (suggested, never auto-applied). See
+  [`docs/TIMING.md`](docs/TIMING.md); the precise-release-timer decision is explicitly pending
+  measured overshoot data.
+
 ## [3.4.0-fork.1] - 2026-12-27
 
 ### Fixed

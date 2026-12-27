@@ -14,7 +14,7 @@ is an optional version check at startup, which you can disable to keep it fully 
 app and your system is exactly as it was. User reports confirm it eliminates the stutter/double-keypress
 problem on affected G915/G915X units, and it's small enough to read end-to-end in a coffee break.
 
-> **Version 3.4.0-fork.1**, Windows 10/11 x64 · .NET Framework 4.8 · MIT licensed · offline (optional startup version check, can be disabled)
+> **Version 3.4.0-fork.2**, Windows 10/11 x64 · .NET Framework 4.8 · MIT licensed · offline (optional startup version check, can be disabled)
 >
 > **macOS:** see [`macos/README.md`](macos/README.md) — native menu-bar filter (same debounce algorithm via `CGEventTap`).
 
@@ -37,6 +37,9 @@ offering upstream:
 - Private log defaults (`Info`, per-user path, rotation) and heatmap statistics collected as
   aggregate per-key-per-day counts, so the heatmap needs no Trace logging.
 - The debounce state machines are unit-tested (xUnit) and built/tested by Windows CI on every push.
+- Timing diagnostics: aggregate histograms (hook-callback duration, BlockRelease release
+  overshoot, per-key repeat gaps) in `stats.json`, shown in the heatmap with per-key threshold
+  calibration suggestions. See [`docs/TIMING.md`](docs/TIMING.md).
 
 ---
 

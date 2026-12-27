@@ -50,6 +50,25 @@ namespace KeyboardRepeatFilter.Tests
         }
 
         [Fact]
+        public void GapMsReportsRepeatGapForCalibration()
+        {
+            var e = Engine();
+            Assert.Equal(-1, Down(e, A, 10000).GapMs); // no prior up observed
+            Up(e, A, 10050);
+
+            var bounce = Down(e, A, 10070); // 20ms gap, filtered
+            Assert.Equal(20.0, bounce.GapMs);
+            Up(e, A, 10075); // bounce up swallowed; last-up stays 10050
+
+            var legit = Down(e, A, 10110); // 60ms after the genuine up
+            Assert.Equal(DebounceDecision.Pass, legit.Decision);
+            Assert.Equal(60.0, legit.GapMs);
+
+            Up(e, A, 10160);
+            Assert.Equal(-1, Down(e, A, 10500).GapMs); // >200ms: not calibration data
+        }
+
+        [Fact]
         public void BlockRepress_LegitRepeatAfterThresholdPasses()
         {
             var e = Engine();

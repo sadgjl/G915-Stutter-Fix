@@ -55,7 +55,8 @@ namespace KeyboardHeatmap
 
         public static string Generate(List<LogEntry> entries, bool showDaily = false,
                                       KeyMap keyMap = null, byte[] photoPng = null,
-                                      MouseMap mouseMap = null, byte[] mouseTopPng = null, byte[] mouseSidePng = null)
+                                      MouseMap mouseMap = null, byte[] mouseTopPng = null, byte[] mouseSidePng = null,
+                                      TimingDiagnostics diagnostics = null, double thresholdMs = 28)
         {
             // ── Aggregate ──────────────────────────────────────────────────────────
             var filtered = entries.Where(e => e.Kind == LogEntryKind.Filtered).ToList();
@@ -209,6 +210,11 @@ namespace KeyboardHeatmap
             AppendStat(sb, uniqueKeys.ToString(), "Unique keys affected");
             AppendStat(sb, $"{dateTo}", "Last event");
             sb.AppendLine("</div>");
+
+            if (diagnostics != null)
+            {
+                AppendDiagnostics(sb, diagnostics, thresholdMs);
+            }
 
             // Photo mode shows the G915X photo instead of the classic HTML keyboard
             // and special-key grid (every key is on the photo already).
@@ -587,6 +593,93 @@ namespace KeyboardHeatmap
 
                 sb.AppendLine("</g>");
             }
+        }
+
+        // Bucket label at the given percentile, e.g. "<= 50" or "> 1000".
+        private static string PercentileLabel(long[] buckets, double[] bounds,
+            double percentile, out long total)
+        {
+            total = 0;
+            foreach (long n in buckets) total += n;
+            if (total == 0) return "-";
+
+            long target = (long)Math.Ceiling(total * percentile);
+            long seen = 0;
+            for (int i = 0; i < buckets.Length; i++)
+            {
+                seen += buckets[i];
+                if (seen >= target)
+                {
+                    return i < bounds.Length
+                        ? $"<= {bounds[i]:0}"
+                        : $"> {bounds[bounds.Length - 1]:0}";
+                }
+            }
+            return $"> {bounds[bounds.Length - 1]:0}";
+        }
+
+        private static void AppendDiagnostics(StringBuilder sb,
+            TimingDiagnostics diag, double thresholdMs)
+        {
+            var callbackBounds = new double[] { 10, 25, 50, 100, 250, 500, 1000 };
+            var releaseBounds = new double[] { 1, 2, 5, 10, 15, 25 };
+            var gapBounds = new double[] { 10, 20, 30, 40, 60, 100, 200 };
+
+            sb.AppendLine("<p class=\"section-label\">Timing diagnostics (aggregate histograms from stats.json)</p>");
+            sb.AppendLine("<div class=\"config-warn\">");
+
+            foreach (var kvp in diag.CallbackUs)
+            {
+                string p50 = PercentileLabel(kvp.Value, callbackBounds, 0.50, out long total);
+                string p99 = PercentileLabel(kvp.Value, callbackBounds, 0.99, out _);
+                sb.AppendLine($"  <p>Hook callback ({EscapeHtml(kvp.Key)}): {total} events, " +
+                    $"p50 {p50} us, p99 {p99} us.</p>");
+            }
+
+            foreach (var kvp in diag.ReleaseOvershootMs)
+            {
+                string p50 = PercentileLabel(kvp.Value, releaseBounds, 0.50, out long total);
+                string p99 = PercentileLabel(kvp.Value, releaseBounds, 0.99, out _);
+                sb.AppendLine($"  <p>BlockRelease key-up re-emission at {kvp.Key} ms threshold: " +
+                    $"{total} releases, overshoot p50 {p50} ms, p99 {p99} ms.</p>");
+            }
+
+            // Calibration: only a suggestion, never auto-applied. Two signals:
+            // filtered bounce already reaching near the threshold, and a
+            // cluster of repeats just above it (possible bounce passing as
+            // genuine presses - but fast intentional repeats look identical).
+            foreach (var kvp in diag.Gaps)
+            {
+                var gap = kvp.Value;
+                if (gap.MaxFilteredMs.HasValue && gap.MaxFilteredMs.Value >= thresholdMs * 0.8)
+                {
+                    double suggested = Math.Ceiling(gap.MaxFilteredMs.Value * 1.25);
+                    sb.AppendLine($"  <p>Calibration: {EscapeHtml(kvp.Key)} bounce reached " +
+                        $"{gap.MaxFilteredMs.Value:0.#} ms against a {thresholdMs:0} ms threshold - " +
+                        $"consider a per-key threshold of {suggested:0} ms.</p>");
+                }
+
+                long above = 0;
+                double aboveBound = thresholdMs;
+                for (int i = 0; i < gap.Buckets.Length && i < gapBounds.Length; i++)
+                {
+                    double lower = i == 0 ? 0 : gapBounds[i - 1];
+                    if (lower >= thresholdMs && gapBounds[i] <= thresholdMs + 32)
+                    {
+                        above += gap.Buckets[i];
+                        aboveBound = gapBounds[i];
+                    }
+                }
+                if (above >= 3)
+                {
+                    sb.AppendLine($"  <p>Calibration: {EscapeHtml(kvp.Key)} had {above} repeats " +
+                        $"just above the {thresholdMs:0} ms threshold (up to {aboveBound:0} ms). " +
+                        "If you see doubled letters from this key, consider a per-key threshold " +
+                        $"of {aboveBound:0} ms; fast intentional repeats look the same in this data.</p>");
+                }
+            }
+
+            sb.AppendLine("</div>");
         }
 
         private static void AppendStat(StringBuilder sb, string value, string label)
