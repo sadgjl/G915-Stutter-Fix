@@ -24,6 +24,9 @@
     <Compile Remove="GameListUpdater\**" />
     <EmbeddedResource Remove="GameListUpdater\**" />
     <None Remove="GameListUpdater\**" />
+    <Compile Remove="tests\**" />
+    <EmbeddedResource Remove="tests\**" />
+    <None Remove="tests\**" />
   </ItemGroup>
   <ItemGroup>
     <None Remove="app.ico" />

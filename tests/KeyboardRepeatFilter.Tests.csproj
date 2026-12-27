@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>KeyboardRepeatFilter.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <!-- The pure engine sources are linked, not referenced through the WinExe
+       project, so the tests exercise exactly the shipped state machines
+       without dragging in WinForms/hook plumbing. -->
+  <ItemGroup>
+    <Compile Include="..\src\DebounceEngine.cs" Link="DebounceEngine.cs" />
+    <Compile Include="..\src\FilterConfig.cs" Link="FilterConfig.cs" />
+    <Compile Include="..\src\KeyTokenResolver.cs" Link="KeyTokenResolver.cs" />
+    <Compile Include="..\src\VirtualKeys.Designer.cs" Link="VirtualKeys.Designer.cs" />
+    <EmbeddedResource Include="..\src\VirtualKeys.resx" Link="VirtualKeys.resx">
+      <LogicalName>KeyboardRepeatFilter.VirtualKeys.resources</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+</Project>
