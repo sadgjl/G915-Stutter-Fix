@@ -3,9 +3,8 @@ name: windows-ci
 # Builds the Windows solution (KeyboardRepeatFilter + KeyboardHeatmap +
 # GameListUpdater, all .NET Framework 4.8) on every push to main and every
 # pull request, verifies the releases folder contains exactly the expected
-# files (see docs/SMOKE_TESTS.md), and uploads it as a build artifact.
-# There are no automated tests yet; this workflow is build-only for now and
-# gains a test step when the filter state machine gets unit tests.
+# files (see docs/SMOKE_TESTS.md), runs the unit tests for the debounce
+# state machines, and uploads the releases folder as a build artifact.
 #
 # The solution mixes SDK-style projects (main app, GameListUpdater) with an
 # old-style project (KeyboardHeatmap), so it is built with the Visual Studio
@@ -42,6 +41,9 @@ jobs:
 
       - name: Build Release
         run: msbuild KeyboardRepeatFilter.sln /t:Build /p:Configuration=Release /p:Platform="Any CPU" /v:minimal /nologo
+
+      - name: Unit tests
+        run: dotnet test tests/KeyboardRepeatFilter.Tests.csproj -c Release --no-build --nologo
 
       # The Release build refreshes releases\ itself (RefreshReleasesFolder
       # target in KeyboardRepeatFilter.csproj). Fail loudly if anything the
