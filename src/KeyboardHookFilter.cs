@@ -233,14 +233,32 @@ namespace KeyboardRepeatFilter
                 _messageThread = null;
             }
 
+            // BlockRelease may be withholding key-ups right now: the physical
+            // release was swallowed and only the timer was going to re-emit it.
+            // Disposing the timers without flushing would leave those keys
+            // logically pressed for the OS until the next physical press, so
+            // claim every pending release under the lock (a timer firing at the
+            // same moment either wins the claim or sees it gone) and inject the
+            // key-ups synchronously before returning.
+            var flush = new List<(int Vk, bool Extended, uint Scan)>();
             lock (_sync)
             {
                 for (var i = 0; i < _releaseTimers.Length; i++)
                 {
                     _releaseTimers[i]?.Dispose();
                     _releaseTimers[i] = null;
-                    _pendingUp[i] = false;
+                    if (_pendingUp[i])
+                    {
+                        _pendingUp[i] = false;
+                        _isPressed[i] = false;
+                        flush.Add((i, _pendingExtended[i], _pendingScan[i]));
+                    }
                 }
+            }
+
+            foreach (var pending in flush)
+            {
+                InjectKeyUp(pending.Vk, pending.Extended, pending.Scan);
             }
         }
 
