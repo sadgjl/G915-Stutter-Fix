@@ -13,6 +13,8 @@ namespace KeyboardRepeatFilter
     // mirroring the keyboard filter's "BlockRepress" behaviour. The trailing
     // bounce button-up is harmless (a stray up with no matching down) so it is
     // left to flow through, exactly as the keyboard filter does.
+    // Thin Windows wrapper around MouseDebounceEngine: owns the
+    // WH_MOUSE_LL hook and its message thread; decisions live in the engine.
     public sealed class MouseHookFilter
     {
         private const int WhMouseLl = 14;
@@ -36,17 +38,9 @@ namespace KeyboardRepeatFilter
         private const int Xbutton1 = 0x0001;
         private const int Xbutton2 = 0x0002;
 
-        // Button slots: Left, Right, Middle, X1, X2.
-        private const int ButtonCount = 5;
-        private static readonly string[] ButtonNames = { "Left", "Right", "Middle", "X1", "X2" };
-
         private readonly FilterConfig _config;
-        private readonly long[] _lastUpTicks = new long[ButtonCount];
-        private readonly bool[] _isPressed = new bool[ButtonCount];
-        private readonly bool[] _excluded = new bool[ButtonCount];
         private readonly ManualResetEventSlim _startedSignal = new ManualResetEventSlim(false);
-
-        private long _thresholdTicks;
+        private MouseDebounceEngine _engine;
 
         private Thread _messageThread;
         private HookProcDelegate _hookProc;
@@ -73,25 +67,7 @@ namespace KeyboardRepeatFilter
 
         public void Start()
         {
-            _thresholdTicks = (long)(Stopwatch.Frequency * _config.MouseMinRepeatIntervalMs / 1000.0);
-
-            Array.Clear(_excluded, 0, _excluded.Length);
-            var unresolved = new List<string>();
-            if (_config.ExcludedMouseButtons != null)
-            {
-                foreach (var token in _config.ExcludedMouseButtons)
-                {
-                    var index = ResolveButton(token);
-                    if (index < 0)
-                    {
-                        unresolved.Add(token);
-                        continue;
-                    }
-
-                    _excluded[index] = true;
-                }
-            }
-
+            _engine = new MouseDebounceEngine(_config, Stopwatch.Frequency, out var unresolved);
             if (unresolved.Count > 0)
             {
                 LogConfigWarning("Unrecognized mouse button name(s) in config (ignored): " + string.Join(", ", unresolved));
@@ -235,12 +211,10 @@ namespace KeyboardRepeatFilter
             {
                 var message = unchecked((int)wParam.ToInt64());
                 if (TryClassify(message, lParam, out int button, out bool isDown)
-                    && !_excluded[button])
+                    && _engine.Process(button, isDown, Stopwatch.GetTimestamp()))
                 {
-                    if (Handle(button, isDown))
-                    {
-                        return new IntPtr(1);
-                    }
+                    LogFiltered(button, "filtered");
+                    return new IntPtr(1);
                 }
             }
 
@@ -275,65 +249,6 @@ namespace KeyboardRepeatFilter
             }
         }
 
-        // Returns true when the event should be swallowed.
-        private bool Handle(int button, bool isDown)
-        {
-            var now = Stopwatch.GetTimestamp();
-
-            if (isDown)
-            {
-                if (!_isPressed[button] && (now - _lastUpTicks[button]) < _thresholdTicks)
-                {
-                    LogFiltered(button, "filtered");
-                    return true;
-                }
-
-                _isPressed[button] = true;
-            }
-            else
-            {
-                _lastUpTicks[button] = now;
-                _isPressed[button] = false;
-            }
-
-            return false;
-        }
-
-        // Accepts "Left"/"L"/"LBUTTON", "Right"/"R"/"RBUTTON", "Middle"/"M"/
-        // "MBUTTON", "X1"/"XBUTTON1", "X2"/"XBUTTON2"; case-insensitive. Returns
-        // the button slot index, or -1 if the token is not recognized.
-        private static int ResolveButton(string token)
-        {
-            if (string.IsNullOrWhiteSpace(token))
-            {
-                return -1;
-            }
-
-            switch (token.Trim().ToUpperInvariant())
-            {
-                case "LEFT":
-                case "L":
-                case "LBUTTON":
-                    return 0;
-                case "RIGHT":
-                case "R":
-                case "RBUTTON":
-                    return 1;
-                case "MIDDLE":
-                case "M":
-                case "MBUTTON":
-                    return 2;
-                case "X1":
-                case "XBUTTON1":
-                    return 3;
-                case "X2":
-                case "XBUTTON2":
-                    return 4;
-                default:
-                    return -1;
-            }
-        }
-
         private void LogConfigWarning(string message)
         {
             Console.WriteLine(message);
@@ -349,7 +264,7 @@ namespace KeyboardRepeatFilter
                 return;
             }
 
-            FilterLog.Write($"Mouse_{ButtonNames[button]} {action}");
+            FilterLog.Write($"Mouse_{MouseDebounceEngine.ButtonNames[button]} {action}");
         }
 
         [StructLayout(LayoutKind.Sequential)]
