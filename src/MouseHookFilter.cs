@@ -18,6 +18,10 @@ namespace KeyboardRepeatFilter
         private const int WhMouseLl = 14;
         private const int HcAction = 0;
         private const uint WmQuit = 0x0012;
+        // WM_APP + 1: posted by the watchdog timer to the hook's own message
+        // thread, which is the only thread allowed to (re)install the hook.
+        private const uint WmReinstallHook = 0x8001;
+        private const int WatchdogIntervalMs = 60000;
 
         private const int WmLButtonDown = 0x0201;
         private const int WmLButtonUp = 0x0202;
@@ -49,6 +53,18 @@ namespace KeyboardRepeatFilter
         private IntPtr _hookId = IntPtr.Zero;
         private int _messageThreadId;
         private Exception _startException;
+
+        // Watchdog state. Windows silently removes a low-level hook whose
+        // callback ever runs past LowLevelHooksTimeout; nothing notifies the
+        // process, so the only reliable recovery is to reinstall the hook
+        // periodically. _hookAlive is what the tray status reads: it goes
+        // false when an install attempt fails and true again once a watchdog
+        // reinstall succeeds, so a dead filter is never shown as active.
+        private Timer _watchdog;
+        private volatile bool _hookAlive;
+        private volatile bool _stopping;
+
+        public bool IsHookAlive => _hookAlive;
 
         public MouseHookFilter(FilterConfig config)
         {
@@ -93,16 +109,23 @@ namespace KeyboardRepeatFilter
                 throw new TimeoutException("Timed out waiting for mouse hook to start.");
             }
 
-            if (_startException != null)
-            {
-                throw new InvalidOperationException("Unable to start mouse hook.", _startException);
-            }
+            // Same contract as the keyboard filter: a failed initial install
+            // leaves the message thread up for watchdog retries, with
+            // IsHookAlive reporting the failure to the tray.
+            _watchdog = new Timer(OnWatchdogTick, null, WatchdogIntervalMs, WatchdogIntervalMs);
 
-            Console.WriteLine("Mouse hook active with threshold {0}ms.", _config.MouseMinRepeatIntervalMs);
+            if (_hookAlive)
+            {
+                Console.WriteLine("Mouse hook active with threshold {0}ms.", _config.MouseMinRepeatIntervalMs);
+            }
         }
 
         public void Stop()
         {
+            _stopping = true;
+            _watchdog?.Dispose();
+            _watchdog = null;
+
             if (_messageThreadId != 0)
             {
                 PostThreadMessage(_messageThreadId, WmQuit, IntPtr.Zero, IntPtr.Zero);
@@ -119,14 +142,7 @@ namespace KeyboardRepeatFilter
         {
             _messageThreadId = GetCurrentThreadId();
             _hookProc = HookProc;
-            _hookId = SetWindowsHookEx(WhMouseLl, _hookProc, IntPtr.Zero, 0);
-            if (_hookId == IntPtr.Zero)
-            {
-                _startException = new Win32Exception(Marshal.GetLastWin32Error(), "SetWindowsHookEx (mouse) failed.");
-                _startedSignal.Set();
-                return;
-            }
-
+            InstallHook();
             _startedSignal.Set();
 
             try
@@ -134,6 +150,15 @@ namespace KeyboardRepeatFilter
                 Msg msg;
                 while (GetMessage(out msg, IntPtr.Zero, 0, 0) > 0)
                 {
+                    if (msg.message == WmReinstallHook)
+                    {
+                        if (!_stopping)
+                        {
+                            ReinstallHook();
+                        }
+                        continue;
+                    }
+
                     TranslateMessage(ref msg);
                     DispatchMessage(ref msg);
                 }
@@ -145,6 +170,62 @@ namespace KeyboardRepeatFilter
                     UnhookWindowsHookEx(_hookId);
                     _hookId = IntPtr.Zero;
                 }
+                _hookAlive = false;
+            }
+        }
+
+
+        // Runs only on the message thread. Installs the hook and records the
+        // outcome in _hookAlive; a failure is logged, never thrown, because the
+        // watchdog will retry and the tray reads IsHookAlive meanwhile.
+        private void InstallHook()
+        {
+            _hookId = SetWindowsHookEx(WhMouseLl, _hookProc, IntPtr.Zero, 0);
+            _hookAlive = _hookId != IntPtr.Zero;
+            if (!_hookAlive)
+            {
+                _startException = new Win32Exception(Marshal.GetLastWin32Error(),
+                    "SetWindowsHookEx (mouse) failed.");
+                FilterLog.Write("HookInstallError: mouse hook could not be installed " +
+                    $"(Win32 error {Marshal.GetLastWin32Error()}); watchdog will retry.");
+            }
+        }
+
+        // Periodic reinstall, on the message thread. The old hook is removed
+        // before the new one is installed so an event can never be processed
+        // twice; the gap between the two calls is sub-millisecond. If Windows
+        // had already removed the hook silently, this is what brings filtering
+        // back without the user noticing anything but a log line.
+        private void ReinstallHook()
+        {
+            bool wasAlive = _hookAlive;
+            if (_hookId != IntPtr.Zero)
+            {
+                UnhookWindowsHookEx(_hookId);
+                _hookId = IntPtr.Zero;
+            }
+            InstallHook();
+            if (_hookAlive && !wasAlive)
+            {
+                FilterLog.Write("HookRecovered: mouse hook reinstalled by watchdog; filtering is active again.");
+            }
+        }
+
+        // Timer thread: only posts to the message thread, never touches the
+        // hook directly (a low-level hook's callbacks run on the thread that
+        // installed it, and that thread must pump messages).
+        private void OnWatchdogTick(object state)
+        {
+            if (_stopping)
+            {
+                return;
+            }
+
+            if (_messageThreadId == 0 ||
+                !PostThreadMessage(_messageThreadId, WmReinstallHook, IntPtr.Zero, IntPtr.Zero))
+            {
+                _hookAlive = false;
+                FilterLog.Write("HookWatchdogError: mouse hook message thread is unreachable; filtering is inactive.");
             }
         }
 

@@ -16,6 +16,10 @@ namespace KeyboardRepeatFilter
         private const int WmSysKeyDown = 0x0104;
         private const int WmSysKeyUp = 0x0105;
         private const uint WmQuit = 0x0012;
+        // WM_APP + 1: posted by the watchdog timer to the hook's own message
+        // thread, which is the only thread allowed to (re)install the hook.
+        private const uint WmReinstallHook = 0x8001;
+        private const int WatchdogIntervalMs = 60000;
 
         // CapsLock virtual-key code. CapsLock is a toggle key: withholding or
         // swallowing one of its events (which either filter mode can do) leaves the
@@ -99,6 +103,18 @@ namespace KeyboardRepeatFilter
         private IntPtr _hookId = IntPtr.Zero;
         private int _messageThreadId;
         private Exception _startException;
+
+        // Watchdog state. Windows silently removes a low-level hook whose
+        // callback ever runs past LowLevelHooksTimeout; nothing notifies the
+        // process, so the only reliable recovery is to reinstall the hook
+        // periodically. _hookAlive is what the tray status reads: it goes
+        // false when an install attempt fails and true again once a watchdog
+        // reinstall succeeds, so a dead filter is never shown as active.
+        private Timer _watchdog;
+        private volatile bool _hookAlive;
+        private volatile bool _stopping;
+
+        public bool IsHookAlive => _hookAlive;
 
         public KeyboardHookFilter(FilterConfig config)
         {
@@ -211,17 +227,25 @@ namespace KeyboardRepeatFilter
                 throw new TimeoutException("Timed out waiting for keyboard hook to start.");
             }
 
-            if (_startException != null)
-            {
-                throw new InvalidOperationException("Unable to start keyboard hook.", _startException);
-            }
+            // A failed initial install is not fatal: the message thread stays
+            // up, the watchdog retries every minute, and IsHookAlive keeps the
+            // tray honest in the meantime. _startException is kept for the log
+            // line InstallHook already wrote.
+            _watchdog = new Timer(OnWatchdogTick, null, WatchdogIntervalMs, WatchdogIntervalMs);
 
-            Console.WriteLine("Keyboard hook active with threshold {0}ms (mode: {1}).",
-                _config.MinRepeatIntervalMs, _blockRelease ? "BlockRelease" : "BlockRepress");
+            if (_hookAlive)
+            {
+                Console.WriteLine("Keyboard hook active with threshold {0}ms (mode: {1}).",
+                    _config.MinRepeatIntervalMs, _blockRelease ? "BlockRelease" : "BlockRepress");
+            }
         }
 
         public void Stop()
         {
+            _stopping = true;
+            _watchdog?.Dispose();
+            _watchdog = null;
+
             if (_messageThreadId != 0)
             {
                 PostThreadMessage(_messageThreadId, WmQuit, IntPtr.Zero, IntPtr.Zero);
@@ -266,14 +290,7 @@ namespace KeyboardRepeatFilter
         {
             _messageThreadId = GetCurrentThreadId();
             _hookProc = HookProc;
-            _hookId = SetWindowsHookEx(WhKeyboardLl, _hookProc, IntPtr.Zero, 0);
-            if (_hookId == IntPtr.Zero)
-            {
-                _startException = new Win32Exception(Marshal.GetLastWin32Error(), "SetWindowsHookEx failed.");
-                _startedSignal.Set();
-                return;
-            }
-
+            InstallHook();
             _startedSignal.Set();
 
             try
@@ -281,6 +298,15 @@ namespace KeyboardRepeatFilter
                 Msg msg;
                 while (GetMessage(out msg, IntPtr.Zero, 0, 0) > 0)
                 {
+                    if (msg.message == WmReinstallHook)
+                    {
+                        if (!_stopping)
+                        {
+                            ReinstallHook();
+                        }
+                        continue;
+                    }
+
                     TranslateMessage(ref msg);
                     DispatchMessage(ref msg);
                 }
@@ -292,6 +318,62 @@ namespace KeyboardRepeatFilter
                     UnhookWindowsHookEx(_hookId);
                     _hookId = IntPtr.Zero;
                 }
+                _hookAlive = false;
+            }
+        }
+
+
+        // Runs only on the message thread. Installs the hook and records the
+        // outcome in _hookAlive; a failure is logged, never thrown, because the
+        // watchdog will retry and the tray reads IsHookAlive meanwhile.
+        private void InstallHook()
+        {
+            _hookId = SetWindowsHookEx(WhKeyboardLl, _hookProc, IntPtr.Zero, 0);
+            _hookAlive = _hookId != IntPtr.Zero;
+            if (!_hookAlive)
+            {
+                _startException = new Win32Exception(Marshal.GetLastWin32Error(),
+                    "SetWindowsHookEx failed.");
+                FilterLog.Write("HookInstallError: keyboard hook could not be installed " +
+                    $"(Win32 error {Marshal.GetLastWin32Error()}); watchdog will retry.");
+            }
+        }
+
+        // Periodic reinstall, on the message thread. The old hook is removed
+        // before the new one is installed so an event can never be processed
+        // twice; the gap between the two calls is sub-millisecond. If Windows
+        // had already removed the hook silently, this is what brings filtering
+        // back without the user noticing anything but a log line.
+        private void ReinstallHook()
+        {
+            bool wasAlive = _hookAlive;
+            if (_hookId != IntPtr.Zero)
+            {
+                UnhookWindowsHookEx(_hookId);
+                _hookId = IntPtr.Zero;
+            }
+            InstallHook();
+            if (_hookAlive && !wasAlive)
+            {
+                FilterLog.Write("HookRecovered: keyboard hook reinstalled by watchdog; filtering is active again.");
+            }
+        }
+
+        // Timer thread: only posts to the message thread, never touches the
+        // hook directly (a low-level hook's callbacks run on the thread that
+        // installed it, and that thread must pump messages).
+        private void OnWatchdogTick(object state)
+        {
+            if (_stopping)
+            {
+                return;
+            }
+
+            if (_messageThreadId == 0 ||
+                !PostThreadMessage(_messageThreadId, WmReinstallHook, IntPtr.Zero, IntPtr.Zero))
+            {
+                _hookAlive = false;
+                FilterLog.Write("HookWatchdogError: keyboard hook message thread is unreachable; filtering is inactive.");
             }
         }
 

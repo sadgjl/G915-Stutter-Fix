@@ -32,6 +32,13 @@ namespace KeyboardRepeatFilter
         private static Icon _warningIcon;
         private static System.Windows.Forms.Timer _bypassTimer;
         private static bool _bypassActive;
+        // Honest filter status for the tray: set when a filter failed to start
+        // or restart, and combined with each filter's IsHookAlive (watchdog
+        // state) in UpdateBypassIndicator. _hookErrorActive tracks the icon
+        // state so transitions are logged once, not on every timer tick.
+        private static bool _filterError;
+        private static bool _mouseFilterError;
+        private static bool _hookErrorActive;
         private static uint _lastToastPid;
         private static ToastForm _toast;
 
@@ -49,6 +56,7 @@ namespace KeyboardRepeatFilter
 
         private const string TooltipNormal = "Keyboard Repeat Filter";
         private const string TooltipBypassed = "Keyboard Repeat Filter - paused for this admin window";
+        private const string TooltipError = "Keyboard Repeat Filter - filter not working, see log";
 
         // --- Game-profile switching (feature contributed by GitHub user Timmaykc) ---
         // Watches for a known game process and swaps to a matching profile while it
@@ -164,7 +172,18 @@ namespace KeyboardRepeatFilter
                 $"version={Assembly.GetExecutingAssembly().GetName().Version}, pid={Process.GetCurrentProcess().Id}, minRepeatIntervalMs={_config.MinRepeatIntervalMs}");
 
             _filter = new KeyboardHookFilter(_config);
-            _filter.Start();
+            try
+            {
+                _filter.Start();
+                _filterError = !_filter.IsHookAlive;
+            }
+            catch (Exception ex)
+            {
+                // The tray still comes up and shows the error state; a filter
+                // that failed to start must not take the whole app down with it.
+                _filterError = true;
+                LogLifecycle("FilterStartError", ex.Message);
+            }
 
             StartMouseFilter();
 
@@ -475,9 +494,11 @@ namespace KeyboardRepeatFilter
                 _filter?.Stop();
                 _filter = new KeyboardHookFilter(_config);
                 _filter.Start();
+                _filterError = !_filter.IsHookAlive;
             }
             catch (Exception ex)
             {
+                _filterError = true;
                 LogLifecycle("FilterRestartError", ex.Message);
             }
         }
@@ -496,10 +517,12 @@ namespace KeyboardRepeatFilter
             {
                 _mouseFilter = new MouseHookFilter(_config);
                 _mouseFilter.Start();
+                _mouseFilterError = !_mouseFilter.IsHookAlive;
             }
             catch (Exception ex)
             {
                 _mouseFilter = null;
+                _mouseFilterError = true;
                 LogLifecycle("MouseFilterStartError", ex.Message);
             }
         }
@@ -517,11 +540,41 @@ namespace KeyboardRepeatFilter
             finally
             {
                 _mouseFilter = null;
+                _mouseFilterError = false;
             }
         }
 
         private static void UpdateBypassIndicator()
         {
+            // A dead hook outranks everything else the icon might say. The
+            // watchdog inside each filter reinstalls its hook every minute, so
+            // this state clears itself once an install succeeds again.
+            bool hookError = _filterError
+                || (_filter != null && !_filter.IsHookAlive)
+                || (_config != null && _config.FilterMouseButtons &&
+                    (_mouseFilterError || (_mouseFilter != null && !_mouseFilter.IsHookAlive)));
+            if (hookError)
+            {
+                if (!_hookErrorActive)
+                {
+                    _notifyIcon.Icon = _warningIcon;
+                    _notifyIcon.Text = TooltipError;
+                    LogLifecycle("HookError", "a filter hook is not installed; filtering is inactive until the watchdog reinstall succeeds");
+                    _hookErrorActive = true;
+                    _bypassActive = false;
+                    _lastToastPid = 0;
+                }
+                return;
+            }
+
+            if (_hookErrorActive)
+            {
+                _hookErrorActive = false;
+                _notifyIcon.Icon = _normalIcon;
+                _notifyIcon.Text = TooltipNormal;
+                LogLifecycle("HookRecovered", "filter hook is installed again; filtering is active");
+            }
+
             bool outranks = ElevationDetector.ForegroundOutranksSelf(out string processName, out uint processId);
 
             if (outranks)
