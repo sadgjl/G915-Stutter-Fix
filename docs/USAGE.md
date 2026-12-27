@@ -28,14 +28,14 @@ Your `releases` folder should contain:
 3. Double-click `KeyboardRepeatFilter.exe` to launch the app.
 4. Confirm the app appears in the system tray.
 5. Type normally and verify stutter/double-press behavior is gone.
-6. Open the log file at `LogFilePath` (for example, `C:\Temp\KeyboardRepeatFilter.log`) to see which keys were filtered.
+6. Open the log file at `LogFilePath` (by default `%LocalAppData%\KeyboardRepeatFilter\KeyboardRepeatFilter.log`) to see lifecycle events; set `"LogLevel": "Trace"` first if you want every filtered key recorded.
 
 ## Configuration (`config.json`)
 
 | Field | Default | Description |
 |---|---|---|
-| `LogLevel` | `Info` | Set to `Trace` to log every filtered event to `LogFilePath`. |
-| `LogFilePath` | `C:/Temp/KeyboardRepeatFilter.log` | Where the filter/lifecycle log is written. |
+| `LogLevel` | `Info` | Set to `Trace` to log the name and timestamp of every filtered event to `LogFilePath` (needed for the heatmap); `None` disables the log file. The log is local-only, never sent anywhere. |
+| `LogFilePath` | `%LocalAppData%\KeyboardRepeatFilter\KeyboardRepeatFilter.log` | Where the filter/lifecycle log is written. Environment variables are expanded; rotates at 5 MB with one `.1` archive. |
 | `DefaultProfile` | _(none)_ | Profile file name loaded automatically at startup (with or without `.json`). Normally set for you by selecting a profile in the tray **Profile** menu; empty starts on `config.json`. |
 | `HeatmapDays` | `all` | Heatmap time window: `all` charts the whole log; a positive number charts only entries from that many days back from when the heatmap is run. |
 | `FilterMode` | `BlockRepress` | Master switch for how a stutter is filtered (see below). |

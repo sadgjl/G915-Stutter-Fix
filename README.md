@@ -458,8 +458,8 @@ Everything is controlled by `config.json` next to the executable. Full reference
 
 | Setting | Default | Purpose |
 |---|---|---|
-| `LogLevel` | `Info` | `Trace` logs every filtered key (needed for the heatmap). |
-| `LogFilePath` | `C:/Temp/KeyboardRepeatFilter.log` | Where the log is written. |
+| `LogLevel` | `Info` | `Trace` logs the name and timestamp of every filtered key/click (needed for the heatmap) — opt in deliberately; `None` disables the log file. The log never leaves this machine. |
+| `LogFilePath` | `%LocalAppData%\KeyboardRepeatFilter\KeyboardRepeatFilter.log` | Where the log is written. Environment variables are expanded; the log rotates at 5 MB (one `.1` archive kept). |
 | `DefaultProfile` | _(none)_ | Profile to load automatically at startup; normally set for you by selecting one in **Tray → Profile**. |
 | `HeatmapDays` | `all` | Heatmap window: `all`, or a number of days back from now to chart (older entries skipped). |
 | `FilterMode` | `BlockRepress` | `BlockRepress` (stop double presses) or `BlockRelease` (protect held keys). |

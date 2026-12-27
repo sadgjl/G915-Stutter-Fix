@@ -16,7 +16,7 @@ namespace KeyboardHeatmap
     ///   outputFile, path for the generated HTML file   (default: KeyboardHeatmap.html in current dir)
     ///
     /// If a config.json exists in the current directory it is read for defaults:
-    ///   { "LogFilePath": "C:/Temp/KeyboardRepeatFilter.log" }
+    ///   { "LogFilePath": "%LocalAppData%\\KeyboardRepeatFilter\\KeyboardRepeatFilter.log" }
     ///   The output file is placed in the same directory as the log file.
     ///
     /// Flags:
@@ -56,7 +56,8 @@ namespace KeyboardHeatmap
                 var match = Regex.Match(configText, @"""LogFilePath""\s*:\s*""([^""]+)""");
                 if (match.Success)
                 {
-                    string configLog = match.Groups[1].Value.Replace("\\\\", "\\");
+                    string configLog = Environment.ExpandEnvironmentVariables(
+                        match.Groups[1].Value.Replace("\\\\", "\\"));
                     if (logPath == null)
                         logPath = configLog;
                     if (outputPath == null)

@@ -5,8 +5,20 @@ namespace KeyboardRepeatFilter
 {
     public sealed class FilterConfig
     {
+        // "Info" logs lifecycle events only. "Trace" additionally logs the
+        // name and timestamp of every filtered key/click, which the heatmap
+        // is built from; it is an explicit opt-in, not the shipped default,
+        // because a Trace log shows which keys chatter and when. "None"
+        // disables the log file entirely. The log is only ever written to
+        // LogFilePath on this machine; nothing is sent anywhere.
         public string LogLevel { get; set; } = "Info";
-        public string LogFilePath { get; set; } = "C:\\Temp\\KeyboardRepeatFilter.log";
+
+        // Per-user location by default, not C:\Temp: the log can name
+        // filtered keys (Trace), so it belongs somewhere other local users
+        // cannot read. Environment variables in the path are expanded when
+        // the log is opened, so the shipped value stays portable.
+        public string LogFilePath { get; set; } =
+            "%LocalAppData%\\KeyboardRepeatFilter\\KeyboardRepeatFilter.log";
 
         // Optional profile to load automatically at startup instead of staying on
         // config.json. The value is a profile file name in the application folder,

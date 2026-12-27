@@ -1,6 +1,6 @@
 {
   "LogLevel": "Info",
-  "LogFilePath": "C:/Temp/KeyboardRepeatFilter.log",
+  "LogFilePath": "%LocalAppData%\\KeyboardRepeatFilter\\KeyboardRepeatFilter.log",
   "HeatmapDays": "all",
   "FilterMode": "BlockRelease",
   "ShowElevatedWindowNotice": false,

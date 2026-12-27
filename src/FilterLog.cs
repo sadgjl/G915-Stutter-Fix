@@ -32,6 +32,12 @@ namespace KeyboardRepeatFilter
         private const int QueueCapacity = 4096;
         private const int MaxBatchLines = 512;
 
+        // Rotation cap: once the log reaches this size it is moved to
+        // "<path>.1" (replacing the previous archive) and a fresh file is
+        // started, so a Trace log left on for months stays bounded at
+        // roughly twice this size instead of growing without limit.
+        private const long MaxLogBytes = 5 * 1024 * 1024;
+
         // KeyboardHeatmap's LogParser matches on this exact shape. Do not change it
         // without updating the regexes in KeyboardHeatmap/LogParser.cs.
         private const string TimestampFormat = "yyyy-MM-dd HH:mm:ss.fff";
@@ -53,11 +59,21 @@ namespace KeyboardRepeatFilter
         // running. Called at startup and again whenever a profile switch swaps in a
         // config with a different LogFilePath; entries still queued at that moment
         // land in the new file, which is a fair reading of "the log moved".
+        // Expands %EnvironmentVariable% references in a configured log path.
+        // Shared with the tray's heatmap launcher so both resolve the same
+        // file the writer is using.
+        public static string ExpandPath(string logFilePath)
+        {
+            return string.IsNullOrWhiteSpace(logFilePath)
+                ? null
+                : Environment.ExpandEnvironmentVariables(logFilePath.Trim());
+        }
+
         public static void Configure(string logFilePath)
         {
             lock (_gate)
             {
-                _path = string.IsNullOrWhiteSpace(logFilePath) ? null : logFilePath;
+                _path = ExpandPath(logFilePath);
 
                 if (_path == null)
                 {
@@ -266,6 +282,8 @@ namespace KeyboardRepeatFilter
 
             var text = builder.ToString();
 
+            RotateIfNeeded(path);
+
             try
             {
                 File.AppendAllText(path, text);
@@ -289,6 +307,30 @@ namespace KeyboardRepeatFilter
                 catch
                 {
                 }
+            }
+        }
+        // Writer thread only. Best-effort: a failed rotation (heatmap holding
+        // the file, permissions) just means this batch appends to the
+        // oversized file and rotation is retried on the next batch.
+        private static void RotateIfNeeded(string path)
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                if (!info.Exists || info.Length < MaxLogBytes)
+                {
+                    return;
+                }
+
+                string archive = path + ".1";
+                if (File.Exists(archive))
+                {
+                    File.Delete(archive);
+                }
+                File.Move(path, archive);
+            }
+            catch
+            {
             }
         }
     }

@@ -13,7 +13,7 @@
 ## App starts but filtering does not seem active
 
 - Confirm the app is running in the system tray.
-- Open the log file (default: `C:\Temp\KeyboardRepeatFilter.log`).
+- Open the log file (default: `%LocalAppData%\KeyboardRepeatFilter\KeyboardRepeatFilter.log`).
 - Verify events are being recorded while typing.
 - Make sure another keyboard utility is not taking exclusive control of input hooks.
 
@@ -165,7 +165,7 @@ Leave this off on any machine you type on directly.
 ## Log file is missing
 
 - Verify `LogFilePath` in `config.json`.
-- Ensure the folder exists (for example `C:\Temp`).
+- The folder is created automatically; if the path is custom, make sure it is writable.
 - Try a writable path under your user profile if needed.
 
 ## Startup with Windows does not work

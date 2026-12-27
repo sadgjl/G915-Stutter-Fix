@@ -140,7 +140,7 @@ namespace KeyboardRepeatFilter
 
             // Before anything logs. Every later _config swap re-points this, because
             // a profile may carry a different LogFilePath.
-            FilterLog.Configure(_config.LogFilePath);
+            ConfigureLog();
             if (_pendingConfigWarning != null)
             {
                 LogLifecycle("ConfigWarning", _pendingConfigWarning);
@@ -818,7 +818,7 @@ namespace KeyboardRepeatFilter
 
             // The heatmap is built from the filter log. If it does not exist yet,
             // KeyboardHeatmap would fail silently, so guide the user instead.
-            var logPath = _config?.LogFilePath;
+            var logPath = FilterLog.ExpandPath(_config?.LogFilePath);
             if (string.IsNullOrWhiteSpace(logPath) || !File.Exists(logPath))
             {
                 MessageBox.Show(
@@ -957,6 +957,15 @@ namespace KeyboardRepeatFilter
             FilterLog.WaitForDrain(500);
         }
 
+        // Points the log writer at the live config's path, honoring
+        // LogLevel "None" as "no log file at all" (as the FAQ promises).
+        private static void ConfigureLog()
+        {
+            bool disabled = _config != null &&
+                string.Equals(_config.LogLevel, "None", StringComparison.OrdinalIgnoreCase);
+            FilterLog.Configure(disabled ? null : _config?.LogFilePath);
+        }
+
         private static void LogLifecycle(string phase, string details)
         {
             // FilterLog owns the file, the directory, and every failure mode; this is
@@ -1088,12 +1097,16 @@ namespace KeyboardRepeatFilter
             {
                 cfg.LogLevel = "Trace";
             }
+            else if (string.Equals(cfg.LogLevel, "None", StringComparison.OrdinalIgnoreCase))
+            {
+                cfg.LogLevel = "None";
+            }
             else
             {
                 if (!string.IsNullOrWhiteSpace(cfg.LogLevel) &&
                     !string.Equals(cfg.LogLevel, "Info", StringComparison.OrdinalIgnoreCase))
                 {
-                    fixes.Add("LogLevel '" + cfg.LogLevel + "' is not Info/Trace; using Info");
+                    fixes.Add("LogLevel '" + cfg.LogLevel + "' is not Info/Trace/None; using Info");
                 }
                 cfg.LogLevel = "Info";
             }
@@ -1265,7 +1278,7 @@ namespace KeyboardRepeatFilter
 
             _config = cfg;
             _activeConfigPath = path;
-            FilterLog.Configure(_config.LogFilePath);
+            ConfigureLog();
             LogLifecycle("DefaultProfileActivated", $"file={Path.GetFileName(path)}");
         }
 
@@ -1375,7 +1388,7 @@ namespace KeyboardRepeatFilter
 
             _config = cfg;
             _activeConfigPath = path;
-            FilterLog.Configure(_config.LogFilePath);
+            ConfigureLog();
             RestartFilter();
             // Re-evaluate the mouse hook against the new profile's settings.
             StopMouseFilter();

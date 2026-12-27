@@ -236,9 +236,9 @@ The project is released under the MIT License, which allows full reuse, modifica
 
 ## Minor inconvenience?
 
-A log file is written to `C:\temp\KeyboardRepeatFilter.log` showing which virtual key was filtered.
+A log file is written to `%LocalAppData%\KeyboardRepeatFilter\KeyboardRepeatFilter.log`. At the default `"LogLevel": "Info"` it records lifecycle events only; `"LogLevel": "Trace"` additionally records the name and timestamp of every filtered key (that is what the heatmap is built from). The log stays on this machine and rotates at 5 MB.
 
-It can be safely deleted and/or not created when "LogLevel": "None" in the config.json file
+It can be safely deleted, and `"LogLevel": "None"` in config.json disables it entirely.
 
 ## Why is the debounce threshold set to 28 ms?
 
@@ -256,11 +256,8 @@ Anything below about 30 ms is not humanly possible and is therefore safe to disc
 
 ## Why I do not see the keyboard heatmap when invoking `KeyboardHeatmap.exe`?
 `KeyboardHeatmap.exe` is a CLI tool that reads the filter log and generates a self-contained HTML heatmap of filtered key counts.
-By default the log file is expected to be in `C:\temp`. If the log file is not found, it will not generate the heatmap.\
-To fix this, you can either:
-
-Create the default c:\temp directory and ensure the log file is being written there
-
-Or 
-
-Alter the config.json to point to the correct log file path by changing the `LogFilePath` value. This way, `KeyboardHeatmap.exe` will read from the correct location and generate the heatmap successfully.
+The heatmap reads the log at `LogFilePath` from `config.json` (default
+`%LocalAppData%\KeyboardRepeatFilter\KeyboardRepeatFilter.log`), and it needs
+`"LogLevel": "Trace"` so filtered keys are recorded. If the log file is not
+found, check that `LogFilePath` points at the file the app is actually
+writing; `KeyboardHeatmap.exe` resolves it from the same `config.json`.

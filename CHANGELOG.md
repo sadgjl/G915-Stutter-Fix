@@ -2,6 +2,26 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Deferred key-ups are flushed on stop.** In `BlockRelease` mode, exiting the app or switching
+  mode/profile while a key release was being withheld left that key logically pressed for Windows
+  until the next physical press. `Stop()` now injects every pending key-up before returning.
+- **Hook watchdog with honest tray status.** Windows silently removes a low-level hook whose
+  callback runs past `LowLevelHooksTimeout`; the app now reinstalls its keyboard (and mouse) hook
+  every 60 seconds and shows a filter-error tray state whenever a hook is not installed, instead
+  of reporting the filter as active while nothing is filtered.
+- **Config safety.** Saves are atomic (temp file + replace), a broken config/profile is preserved
+  as a `.broken-<timestamp>.bak` copy and reported instead of silently resetting to defaults,
+  thresholds are validated/clamped on load, and profile names can no longer escape the app folder.
+
+### Changed
+- **Private log defaults.** Shipped configs now use `"LogLevel": "Info"` (Trace, which records the
+  name and timestamp of every filtered key, is an explicit opt-in for the heatmap) and write to
+  `%LocalAppData%\KeyboardRepeatFilter\KeyboardRepeatFilter.log` instead of `C:\Temp`. The log
+  rotates at 5 MB with one archive kept. Existing configs keep their current settings.
+
 ## [3.4.0] - 2026-08-19
 
 ### Added
