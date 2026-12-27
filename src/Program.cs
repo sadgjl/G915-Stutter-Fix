@@ -39,6 +39,11 @@ namespace KeyboardRepeatFilter
         private static bool _filterError;
         private static bool _mouseFilterError;
         private static bool _hookErrorActive;
+        // Set when config.json was broken or needed validation fixes at load,
+        // before the tray exists. Logged once logging is configured and shown
+        // as a balloon tip once the tray icon is up, instead of the old silent
+        // fallback to defaults.
+        private static string _pendingConfigWarning;
         private static uint _lastToastPid;
         private static ToastForm _toast;
 
@@ -136,6 +141,10 @@ namespace KeyboardRepeatFilter
             // Before anything logs. Every later _config swap re-points this, because
             // a profile may carry a different LogFilePath.
             FilterLog.Configure(_config.LogFilePath);
+            if (_pendingConfigWarning != null)
+            {
+                LogLifecycle("ConfigWarning", _pendingConfigWarning);
+            }
 
             // Honor a configured default profile before anything observes the config:
             // this runs ahead of the elevation check and the hook creation so the
@@ -343,6 +352,13 @@ namespace KeyboardRepeatFilter
 
             // Ambient detection: while an elevated window is focused, our hook is
             // bypassed for it. Reflect that silently in the tray icon and tooltip.
+            if (_pendingConfigWarning != null)
+            {
+                _notifyIcon.ShowBalloonTip(10000, "Keyboard Repeat Filter",
+                    _pendingConfigWarning, ToolTipIcon.Warning);
+                _pendingConfigWarning = null;
+            }
+
             _bypassTimer = new System.Windows.Forms.Timer { Interval = 750 };
             _bypassTimer.Tick += (_, __) => UpdateBypassIndicator();
             _bypassTimer.Start();
@@ -961,16 +977,199 @@ namespace KeyboardRepeatFilter
                 return new FilterConfig();
             }
 
+            // On a broken config this returns defaults plus a warning; the
+            // warning is logged and shown in the tray once both exist, and the
+            // broken file is preserved as a .bak copy. The old behaviour was a
+            // silent fallback to defaults, after which the next tray toggle
+            // overwrote the user's config with those defaults for good.
+            TryLoadConfigFile(configPath, out FilterConfig cfg, out string warning);
+            _pendingConfigWarning = warning;
+            return cfg;
+        }
+
+        // Loads and validates one config/profile file. Returns false when the
+        // file could not be parsed at all: cfg then holds defaults, warning
+        // explains what happened, and the broken file has been copied aside.
+        // Callers that already have a live config (profile switching) should
+        // keep it on false; only the initial load falls back to defaults.
+        // Validation fixes (clamped thresholds, unknown enum values) also land
+        // in warning but still return true.
+        private static bool TryLoadConfigFile(string path, out FilterConfig cfg, out string warning)
+        {
+            warning = null;
             try
             {
-                var json = File.ReadAllText(configPath);
-                return JsonConvert.DeserializeObject<FilterConfig>(json) ?? new FilterConfig();
+                var json = File.ReadAllText(path);
+                cfg = JsonConvert.DeserializeObject<FilterConfig>(json);
+                if (cfg == null)
+                {
+                    throw new InvalidDataException("file is empty or contains only 'null'");
+                }
+
+                var fixes = ValidateConfig(cfg);
+                if (fixes.Count > 0)
+                {
+                    warning = Path.GetFileName(path) + ": " + string.Join("; ", fixes);
+                }
+                return true;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                // Silently fail and use defaults for a tray application.
-                // Consider adding logging here for diagnostics.
-                return new FilterConfig();
+                string backup = BackupBrokenConfig(path);
+                warning = Path.GetFileName(path) + " could not be loaded (" + ex.Message +
+                    "); default settings are in use" +
+                    (backup != null
+                        ? ". The broken file was preserved as " + Path.GetFileName(backup) + "."
+                        : ".");
+                cfg = new FilterConfig();
+                return false;
+            }
+        }
+
+        // Copies a broken config aside before anything can overwrite it.
+        // Returns the backup path, or null when even the copy failed.
+        private static string BackupBrokenConfig(string path)
+        {
+            try
+            {
+                string backup = path + ".broken-" +
+                    DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".bak";
+                File.Copy(path, backup, overwrite: false);
+                return backup;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        // Brings hand-edited values back into ranges the filter can honour,
+        // reporting every fix so a typo is visible instead of silently
+        // changing behaviour. Returns the list of fixes applied.
+        private static List<string> ValidateConfig(FilterConfig cfg)
+        {
+            var fixes = new List<string>();
+
+            cfg.MinRepeatIntervalMs = ValidateThreshold(
+                cfg.MinRepeatIntervalMs, 28.0, "MinRepeatIntervalMs", fixes);
+            cfg.MouseMinRepeatIntervalMs = ValidateThreshold(
+                cfg.MouseMinRepeatIntervalMs, 50.0, "MouseMinRepeatIntervalMs", fixes);
+
+            if (cfg.PerKeyMinRepeatIntervalMs == null)
+            {
+                cfg.PerKeyMinRepeatIntervalMs = new Dictionary<string, double>();
+            }
+            else
+            {
+                var badKeys = new List<string>();
+                foreach (var kvp in cfg.PerKeyMinRepeatIntervalMs)
+                {
+                    if (double.IsNaN(kvp.Value) || double.IsInfinity(kvp.Value) || kvp.Value < 0)
+                    {
+                        badKeys.Add(kvp.Key);
+                    }
+                }
+                foreach (var key in badKeys)
+                {
+                    cfg.PerKeyMinRepeatIntervalMs.Remove(key);
+                    fixes.Add("PerKeyMinRepeatIntervalMs['" + key + "'] removed (invalid value)");
+                }
+                foreach (var key in new List<string>(cfg.PerKeyMinRepeatIntervalMs.Keys))
+                {
+                    if (cfg.PerKeyMinRepeatIntervalMs[key] > MaxThresholdMs)
+                    {
+                        cfg.PerKeyMinRepeatIntervalMs[key] = MaxThresholdMs;
+                        fixes.Add("PerKeyMinRepeatIntervalMs['" + key + "'] clamped to " + MaxThresholdMs + "ms");
+                    }
+                }
+            }
+
+            if (string.Equals(cfg.LogLevel, "Trace", StringComparison.OrdinalIgnoreCase))
+            {
+                cfg.LogLevel = "Trace";
+            }
+            else
+            {
+                if (!string.IsNullOrWhiteSpace(cfg.LogLevel) &&
+                    !string.Equals(cfg.LogLevel, "Info", StringComparison.OrdinalIgnoreCase))
+                {
+                    fixes.Add("LogLevel '" + cfg.LogLevel + "' is not Info/Trace; using Info");
+                }
+                cfg.LogLevel = "Info";
+            }
+
+            if (string.Equals(cfg.FilterMode, "BlockRelease", StringComparison.OrdinalIgnoreCase))
+            {
+                cfg.FilterMode = "BlockRelease";
+            }
+            else
+            {
+                if (!string.IsNullOrWhiteSpace(cfg.FilterMode) &&
+                    !string.Equals(cfg.FilterMode, "BlockRepress", StringComparison.OrdinalIgnoreCase))
+                {
+                    fixes.Add("FilterMode '" + cfg.FilterMode + "' is not BlockRepress/BlockRelease; using BlockRepress");
+                }
+                cfg.FilterMode = "BlockRepress";
+            }
+
+            if (cfg.ExcludedKeys == null) cfg.ExcludedKeys = new string[0];
+            if (cfg.ExcludedMouseButtons == null) cfg.ExcludedMouseButtons = new string[0];
+
+            return fixes;
+        }
+
+        // Upper bound for any debounce threshold. Real switch chatter is well
+        // under this; anything larger is a typo that would eat legitimate
+        // fast repeats (or, in BlockRelease, delay every release).
+        private const double MaxThresholdMs = 200.0;
+
+        private static double ValidateThreshold(double value, double fallback, string name, List<string> fixes)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value) || value < 0)
+            {
+                fixes.Add(name + " was " + value + "; using default " + fallback + "ms");
+                return fallback;
+            }
+            if (value > MaxThresholdMs)
+            {
+                fixes.Add(name + " was " + value + "ms; clamped to " + MaxThresholdMs + "ms");
+                return MaxThresholdMs;
+            }
+            return value;
+        }
+
+        // Writes a file so a crash or power loss mid-write can never leave a
+        // truncated config behind: write a temp file in the same folder, then
+        // atomically replace the target with it.
+        private static void AtomicWriteAllText(string path, string contents)
+        {
+            string temp = path + ".tmp-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                File.WriteAllText(temp, contents);
+                if (File.Exists(path))
+                {
+                    File.Replace(temp, path, null);
+                }
+                else
+                {
+                    File.Move(temp, path);
+                }
+            }
+            finally
+            {
+                try
+                {
+                    if (File.Exists(temp))
+                    {
+                        File.Delete(temp);
+                    }
+                }
+                catch
+                {
+                    // A leftover .tmp file is harmless; failing the save over
+                    // cleanup would not be.
+                }
             }
         }
 
@@ -1013,12 +1212,16 @@ namespace KeyboardRepeatFilter
                     obj["DefaultProfile"] = value;
                 }
 
-                File.WriteAllText(path, obj.ToString(Formatting.Indented));
+                AtomicWriteAllText(path, obj.ToString(Formatting.Indented));
                 LogLifecycle("DefaultProfileSaved", value ?? "cleared (start on config.json)");
             }
             catch (Exception ex)
             {
-                LogLifecycle("DefaultProfileSaveError", ex.Message);
+                // config.json may be broken; preserve it before anything else
+                // gets a chance to overwrite it, and leave it untouched here.
+                string backup = File.Exists(ConfigFilePath) ? BackupBrokenConfig(ConfigFilePath) : null;
+                LogLifecycle("DefaultProfileSaveError", ex.Message +
+                    (backup != null ? "; broken config preserved as " + Path.GetFileName(backup) : ""));
             }
         }
 
@@ -1048,24 +1251,22 @@ namespace KeyboardRepeatFilter
                 return; // DefaultProfile points at config.json: nothing to switch.
             }
 
-            try
+            if (!TryLoadConfigFile(path, out FilterConfig cfg, out string warning))
             {
-                var cfg = JsonConvert.DeserializeObject<FilterConfig>(File.ReadAllText(path));
-                if (cfg == null)
-                {
-                    LogLifecycle("DefaultProfileLoadError", $"file={Path.GetFileName(path)} deserialized to null; staying on config.json");
-                    return;
-                }
+                LogLifecycle("DefaultProfileLoadError", warning + "; staying on config.json");
+                _pendingConfigWarning = warning;
+                return;
+            }
 
-                _config = cfg;
-                _activeConfigPath = path;
-                FilterLog.Configure(_config.LogFilePath);
-                LogLifecycle("DefaultProfileActivated", $"file={Path.GetFileName(path)}");
-            }
-            catch (Exception ex)
+            if (warning != null)
             {
-                LogLifecycle("DefaultProfileLoadError", $"file={Path.GetFileName(path)}, {ex.Message}; staying on config.json");
+                LogLifecycle("ConfigWarning", warning);
             }
+
+            _config = cfg;
+            _activeConfigPath = path;
+            FilterLog.Configure(_config.LogFilePath);
+            LogLifecycle("DefaultProfileActivated", $"file={Path.GetFileName(path)}");
         }
 
         // Resolves a DefaultProfile value to a full path in the app folder, accepting
@@ -1073,6 +1274,17 @@ namespace KeyboardRepeatFilter
         // Returns null when no matching file exists.
         private static string ResolveProfilePath(string name)
         {
+            // A profile is a file name in the app folder, never a path: reject
+            // rooted paths and directory separators so a hand-edited (or
+            // game-mapped) value like "..\..\something.json" cannot point the
+            // config loader/saver outside the application folder.
+            if (string.IsNullOrWhiteSpace(name) ||
+                !string.Equals(name, Path.GetFileName(name), StringComparison.Ordinal) ||
+                name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            {
+                return null;
+            }
+
             var baseDir = AppDomain.CurrentDomain.BaseDirectory;
             string direct = Path.Combine(baseDir, name);
             if (File.Exists(direct))
@@ -1145,22 +1357,21 @@ namespace KeyboardRepeatFilter
         // for subsequent saves, and restarts the filters. Returns false on failure.
         private static bool ActivateProfile(string path)
         {
-            FilterConfig cfg;
-            try
+            if (!TryLoadConfigFile(path, out FilterConfig cfg, out string warning))
             {
-                cfg = JsonConvert.DeserializeObject<FilterConfig>(File.ReadAllText(path));
-            }
-            catch (Exception ex)
-            {
-                LogLifecycle("ProfileLoadError", $"file={Path.GetFileName(path)}, {ex.Message}");
+                // Keep the live config untouched; the broken profile file has
+                // been preserved as a .bak copy by TryLoadConfigFile.
+                LogLifecycle("ProfileLoadError", warning);
                 MessageBox.Show(
-                    "Could not load profile:\r\n" + Path.GetFileName(path) + "\r\n\r\n" + ex.Message,
+                    "Could not load profile:\r\n" + warning,
                     "Keyboard Repeat Filter", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
 
-            if (cfg == null)
-                return false;
+            if (warning != null)
+            {
+                LogLifecycle("ConfigWarning", warning);
+            }
 
             _config = cfg;
             _activeConfigPath = path;
@@ -1486,7 +1697,7 @@ namespace KeyboardRepeatFilter
                     Formatting = Formatting.Indented,
                     NullValueHandling = NullValueHandling.Ignore
                 };
-                File.WriteAllText(_activeConfigPath ?? ConfigFilePath, JsonConvert.SerializeObject(_config, settings));
+                AtomicWriteAllText(_activeConfigPath ?? ConfigFilePath, JsonConvert.SerializeObject(_config, settings));
             }
             catch (Exception ex)
             {
